@@ -1,0 +1,386 @@
+/* HÉLIOS — monochrome « papier journal sale » (02 §13). */
+:root {
+  --blanc: #e8e2d4;
+  --blanc-2: #ddd5c3;
+  --noir: #1e1c19;
+  --noir-2: #4a463f;
+  --gris: #8c857a;
+  --survol-noir: #3a372f;
+  --rouge: #b3261e;
+  --fire: #6e1a12;
+  --text-scale: 1;
+  --serif: 'EB Garamond', Georgia, 'Times New Roman', serif;
+  color-scheme: light;
+}
+html.contrast {
+  --blanc: #ffffff;
+  --blanc-2: #f0f0f0;
+  --noir: #000000;
+  --noir-2: #111111;
+  --gris: #000000;
+}
+/* Le noir, c'est l'IA ; dans l'écran noir, seuls « Écrire un roman » et « Licencier Élias » (.human) restent blancs. Chaque zone porte sa palette, et tout ce qu'elle contient suit. */
+:root, .human {
+  --paper: var(--blanc);
+  --paper-2: var(--blanc-2);
+  --ink: var(--noir);
+  --ink-2: var(--noir-2);
+  --rule: var(--gris);
+  --dots: var(--gris);
+  --hover: var(--blanc);
+  --shadow: var(--noir);
+  --off: 0.45;
+  --up: #1f6b2c;
+  --down: #8b1a1a;
+}
+/* Le dernier lecteur parti, tout l'écran bascule (html.dark). */
+html.dark, .ai {
+  --paper: var(--noir);
+  --paper-2: var(--noir);
+  --ink: var(--blanc);
+  --ink-2: var(--blanc-2);
+  --rule: #8c857a;
+  --dots: var(--noir-2);
+  --hover: var(--survol-noir);
+  --shadow: transparent;
+  --off: 0.75;
+  --up: #6fbf7c;
+  --down: #e58a80;
+}
+html.dark { color-scheme: dark; }
+html.contrast.dark, html.contrast .ai { --dots: #8c857a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--paper);
+  background-image: radial-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px);
+  background-size: 3px 3px;
+  color: var(--ink);
+  /* Une seule police, chiffres compris ; ils ont tous la même largeur, rien ne tremble quand ils changent. */
+  font-family: var(--serif);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: calc(17px * var(--text-scale));
+  line-height: 1.35;
+  -webkit-tap-highlight-color: transparent;
+}
+#app { min-height: 100%; }
+h1, h2, h3 { font-weight: 600; margin: 0 0 0.4em; letter-spacing: 0.02em; }
+h2 { font-size: 1.05em; text-transform: uppercase; border-bottom: 2px solid var(--ink); padding-bottom: 2px; }
+p { margin: 0.3em 0; }
+[hidden] { display: none !important; }
+
+.btn { touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper-2);
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+  padding: 0.45em 0.8em;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+  user-select: none;
+}
+/* Au survol, un bouton s'éclaire ou se creuse, sans jamais changer de camp. */
+@media (hover: hover) { .btn:hover:not(:disabled) { background: var(--hover); box-shadow: 2px 2px 0 var(--shadow); } }
+.btn:disabled { opacity: var(--off); cursor: default; }
+.btn.primary { font-weight: 600; box-shadow: 2px 2px 0 var(--shadow); }
+.btn.icon { text-align: center; padding: 0.2em 0.6em; }
+/* Un choix fait se cerne d'un trait épais. */
+.btn.on, .btn.on:disabled { background: var(--hover); box-shadow: inset 0 0 0 2px var(--ink); opacity: 1; }
+.btn.fire { border-color: var(--fire); color: var(--fire); }
+.btn.fire:hover:not(:disabled) { background: var(--fire); color: var(--paper); }
+.btn .cost { display: block; font-size: 0.78em; opacity: 0.8; }
+.btn.big { font-size: 1.25em; width: 100%; text-align: center; padding: 0.6em; }
+.row { display: flex; gap: 0.5em; flex-wrap: wrap; align-items: center; }
+.kv { display: flex; justify-content: space-between; gap: 1em; border-bottom: 1px dotted var(--dots); padding: 2px 0; }
+.kv .v { font-size: 0.92em; white-space: nowrap; text-align: right; }
+.kv .k { min-width: 0; }
+/* Une valeur en toutes lettres (origine de la pâte, refroidissement…) passe à la ligne plutôt que de déborder. */
+.kv .v:not(:only-child) { white-space: normal; overflow-wrap: anywhere; }
+.desc { font-style: italic; color: var(--ink-2); font-size: 0.92em; }
+.muted { color: var(--ink-2); font-size: 0.9em; }
+
+/* Écran titre */
+.screen.title { max-width: 560px; margin: 0 auto; padding: 12vh 1.2em 2em; text-align: center; }
+.game-title { font-size: 3.4em; letter-spacing: 0.25em; margin: 0; }
+.subtitle { font-style: italic; margin-bottom: 2em; }
+.warning { border: 1.5px solid var(--ink); padding: 1em; text-align: left; margin: 1em 0; }
+.menu { display: flex; flex-direction: column; gap: 0.5em; align-items: stretch; }
+.menu .btn { text-align: center; }
+
+/* Écran de jeu */
+.shell { min-height: 100vh; display: flex; flex-direction: column; }
+header.top { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 3px double var(--ink); padding: 0.4em 0.8em; }
+.top-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5em; }
+.date { font-size: 0.85em; text-transform: capitalize; }
+.bandeau { display: flex; flex-wrap: wrap; gap: 0.2em 1.4em; margin: 0.2em 0 0; }
+.bandeau .stat { display: flex; gap: 0.4em; align-items: baseline; }
+.bandeau dt { font-size: 1em; font-weight: 600; color: var(--ink); } /* 20/12 : libellé et chiffre à la même taille et graisse */
+.bandeau dd { margin: 0; font-weight: 600; font-size: 1em; }
+/* 25/12 : dans le rouge, en rouge, celui des jauges : le noir est aux IA. */
+.bandeau.red dd[data-k="ui.commerce.fonds"] { background: var(--rouge); color: var(--blanc); padding: 0 0.35em; }
+.btn.sell, .btn.sell:hover:not(:disabled) { background: var(--rouge); color: var(--blanc); border-color: var(--rouge); box-shadow: none; white-space: nowrap; margin-left: auto; }
+.kv.sub { padding-left: 1.2em; }
+.game { flex: 1; display: block; padding: 0.8em; }
+.panels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.9em; align-items: start; }
+/* 20/12 : chaque colonne garde sa place, même vide, pour que rien ne bouge sous la souris. */
+@media (min-width: 761px) {
+  .col[hidden] { display: flex !important; visibility: hidden; }
+}
+/* Fenêtre moyenne : la production à gauche ; améliorations, commerce et IA à droite. */
+@media (min-width: 761px) and (max-width: 899px) {
+  .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto auto auto 1fr; }
+  
+  .side { grid-row: 1; }
+  .col-production { grid-column: 1; grid-row: 2 / span 5; }
+  .col-ameliorations { grid-column: 2; grid-row: 2; }
+  .col-commerce { grid-column: 2; grid-row: 3; }
+  .col-ia { grid-column: 2; grid-row: 4; }
+  .col-monde { grid-column: 2; grid-row: 5; }
+}
+/* 19/12 : une colonne par thème . */
+.col { min-width: 0; display: flex; flex-direction: column; gap: 0.9em; }
+.col-title { margin: 0; font-variant: small-caps; letter-spacing: 0.12em; font-size: 0.95em; color: var(--ink-2); border-bottom: 1px solid var(--rule); }
+.panel { background: rgba(255, 255, 255, 0.18); border: 1px solid var(--rule); padding: 0.6em 0.7em; display: flex; flex-direction: column; gap: 0.35em; }
+/* La console ne montre que le dernier message ; l'icône ouvre l'historique. */
+.side { min-width: 0; }
+/* Fenêtre trop petite pour l'écran unique, téléphone : la console reste sous le bandeau, au-dessus de tout le reste. */
+.side { order: -1; grid-column: 1 / -1; position: sticky; top: 3.6em; z-index: 4; }
+.side .console-panel { background: var(--paper); }
+.side .panel { position: relative; }
+/* Message centré ; la même marge des deux côtés, pour l'icône. */
+.side .console-panel { padding-inline: 2.2em; text-align: center; }
+.side .console-panel .log { font-size: 1.3em; line-height: 1.25; }
+.side .console-panel .log .line { border: none; padding: 0; text-wrap: balance; }
+/* Une icône deux fois plus petite ; la zone qui répond au clic, invisible, reste large. */
+.btn.icon.log-btn { position: absolute; top: 0.4em; right: 0.4em; width: 1.2em; height: 1.2em; min-width: 0; min-height: 0; padding: 0; border-width: 1px; }
+.log-btn::after { content: ''; position: absolute; inset: -0.4em; }
+.btn.icon.log-btn svg { display: block; width: 0.6em; height: 0.6em; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.pause-icon { display: block; width: 0.7em; height: 0.9em; margin: auto; border: solid currentColor; border-width: 0 0.22em; }
+.log { font-size: 0.92em; display: flex; flex-direction: column; gap: 0.2em; }
+.log .line { margin: 0; border-bottom: 1px dotted var(--rule); padding-bottom: 0.2em; }
+.log .line:first-child { font-weight: 600; }
+.line-date { font-size: 0.75em; color: var(--ink-2); }
+.line-ai { cursor: pointer; text-decoration: underline dotted var(--ink-2); text-underline-offset: 0.2em; }
+.log-journal .line { font-style: italic; }
+.tabs { display: none; }
+.writer { border-top: 1px solid var(--rule); padding-top: 0.3em; display: grid; grid-template-columns: 1fr auto; column-gap: 0.5em; align-items: center; }
+.writer .fiche { margin: 0; font-size: 0.9em; grid-column: 1; }
+.writer .bar-row { grid-column: 1; font-size: 0.85em; }
+.writer > .btn.small { grid-column: 2; grid-row: 1 / span 2; font-size: 0.75em; max-width: 9em; white-space: normal; line-height: 1.15; }
+.writer .row .btn { flex: 1; font-size: 0.85em; padding: 0.3em 0.4em; text-align: center; }
+.titles { font-size: 0.9em; margin: 0; padding-left: 1.1em; }
+.titles li { margin: 0.1em 0; }
+.titles .sig { color: var(--ink-2); font-size: 0.9em; }
+input[type='range'] { width: 100%; accent-color: var(--ink); min-height: 44px; }
+label.range { display: flex; flex-direction: column; font-size: 0.9em; }
+.slider-ends { display: flex; justify-content: space-between; font-size: 0.8em; color: var(--ink-2); }
+
+/* Fiches et fenêtres */
+/* 26/12 : la porte d'Hélios, par-dessus le jeu et sous les fenêtres. Les tailles se comptent en points du dessin. */
+.sortie { position: fixed; inset: 0; z-index: 40; overflow: hidden; touch-action: none; }
+.sortie > canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
+.sortie-voile { position: absolute; inset: 0; background: #141311; opacity: 0; }
+.sortie-bouton { position: absolute; padding: calc(6 * var(--point)); background: #141311; }
+.sortie-bouton > button { display: block; width: 100%; height: 100%; padding: 0; border: max(1px, var(--point)) solid #e8e2d4; border-radius: 2px; background: #1e1c19; color: #e8e2d4; font: 600 calc(13.5 * var(--point))/1.2 'EB Garamond', Georgia, serif; cursor: pointer; touch-action: manipulation; user-select: none; }
+.sortie-bouton > button:hover { background: #3a372f; }
+.sortie-bouton > button:active, .sortie-bouton > button.down { background: #e8e2d4; color: #1e1c19; }
+.sortie-bouton > button:focus-visible { outline: 3px solid #e8e2d4; outline-offset: 3px; }
+.overlay { position: fixed; inset: 0; background: rgba(20, 18, 15, 0.45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1em; }
+.overlay-box { background: var(--paper); border: 2px solid var(--ink); color: var(--ink); box-shadow: 4px 4px 0 var(--shadow); max-width: 520px; width: 100%; max-height: 90vh; overflow: auto; padding: 1em; display: flex; flex-direction: column; gap: 0.6em; }
+/* L'historique défile dans sa fenêtre ; « Fermer » reste en vue. */
+.overlay-box > .log { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.overlay-box > :not(.log) { flex: none; }
+textarea.registre { font-size: 0.75em; width: 100%; background: var(--paper-2); color: var(--ink); border: 1px solid var(--ink); }
+
+/* Mobile : une colonne, onglets en bas, console épinglée sur 3 lignes (04 §1.3). */
+@media (max-width: 760px) {
+  body { font-size: calc(16px * var(--text-scale)); }
+  .game { padding: 0.5em 0.5em calc(1.5em + env(safe-area-inset-bottom)); }
+  .panels { grid-template-columns: 1fr; }
+  .col { flex-basis: 100%; }
+  .side { top: 4.6em; }
+  /* 13/12 : pas d'onglets sur mobile, tous les panneaux se suivent. */
+  .tab { flex: 1 0 auto; font: inherit; font-size: 0.85em; background: none; border: none; border-right: 1px solid var(--rule); min-height: 48px; min-width: 64px; padding: 0 0.6em; color: var(--ink); }
+  .tab[aria-selected='true'] { background: var(--ink); color: var(--paper); }
+  .bandeau { gap: 0.1em 0.9em; }
+  .bandeau dt, .bandeau dd { font-size: 0.9em; }
+}
+/* Barres de progression, conseil de prix, équipe (13/12). */
+.bar-row { display: grid; grid-template-columns: minmax(7em, auto) 1fr 3.2em; align-items: center; gap: 0.5em; }
+.bar-row.nolabel { grid-template-columns: 1fr 3.2em; min-height: 1.2em; }
+.bar-row.nopct { grid-template-columns: minmax(7em, auto) 1fr; }
+.bar-row.nolabel.nopct { grid-template-columns: 1fr; }
+.bar { height: 0.7em; border: 1px solid var(--ink); background: var(--paper-2); }
+.bar-fill { height: 100%; width: 0; background: var(--ink); transition: width 0.12s linear; }
+.bar.power { height: 0.9em; margin: 0.2em 0 0.4em; }
+.bar.power .bar-fill { background: #1f6b2c; }
+.bar.power.short .bar-fill { background: var(--rouge); }
+.model-slot { display: flex; flex-direction: column; justify-content: center; min-height: 4.6em; }
+.model-slot > .btn { margin: 0; min-height: 3.2em; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4em; }
+.pair > .btn { margin: 0; }
+.bar-pct { font-size: 0.8em; text-align: right; }
+.advice { font-weight: 600; font-size: 0.9em; }
+.advice.up::before, .advice.down::before { content: ''; display: inline-block; margin-right: 0.35em; border: 0.32em solid transparent; }
+.advice.up::before { border-bottom: 0.55em solid currentColor; border-top: 0; }
+.advice.down::before { border-top: 0.55em solid currentColor; border-bottom: 0; }
+.advice.up { color: var(--up); }
+.advice.down { color: var(--down); }
+html.contrast:not(.dark) { --up: #0a4d16; --down: #6e0000; }
+.member { border-top: 1px solid var(--rule); padding-top: 0.3em; display: flex; flex-direction: column; gap: 0.3em; }
+.member p { margin: 0; }
+.member-name { font-weight: 600; }
+
+.test-panel { display: flex; align-items: center; gap: 0.4em; border-bottom: 2px dashed var(--ink); padding: 0.25em 0.8em; background: var(--paper-2); }
+.test-panel .test-body { gap: 0.3em; }
+.test-panel .btn.small { padding: 0.15em 0.5em; }
+.row.wrap { flex-wrap: wrap; }
+
+/* Sensations : caps mis en valeur, chiffres qui sautent, « +1 » à l'impression. */
+.log .line-event { border-left: 3px solid var(--ink); padding-left: 0.4em; font-weight: 600; }
+.bandeau dd.bump { animation: bump 0.35s ease-out; }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.bandeau dd { display: inline-block; transform-origin: left center; }
+.btn.big { position: relative; overflow: visible; }
+.plus-one { position: absolute; top: 0.2em; font-size: 0.8em; pointer-events: none; animation: plus-one 0.7s ease-out forwards; }
+@keyframes plus-one { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-1.6em); } }
+html.no-blink .bandeau dd.bump { animation: none; }
+
+/* Accessibilité : focus clavier toujours visible, y compris en contraste élevé. */
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.line-ai:focus-visible { outline-offset: 0; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Boutons d'achat */
+.techs { display: flex; flex-direction: column; gap: 0.35em; }
+.btn.tech { display: flex; flex-flow: row wrap; align-items: baseline; column-gap: 0.5em; row-gap: 0; }
+.btn.tech .cost:not(:empty)::before { content: '· '; }
+.btn.tech .eff { flex-basis: 100%; font-size: 0.85em; }
+.btn.tech .name { font-weight: 600; }
+.btn.tech .desc { font-size: 0.82em; font-style: italic; opacity: 0.85; }
+.btn.small { font-size: 0.8em; min-height: 36px; padding: 0.2em 0.5em; align-self: flex-start; }
+.row.price { flex-wrap: nowrap; }
+.row.price .k { flex: 1 1 auto; min-width: 0; }
+.row.price .btn { flex: 0 0 auto; padding: 0.3em 0.55em; }
+.row.price .v { min-width: 3.6em; text-align: center; }
+.project { border: 1.5px dashed var(--ink); padding: 0.4em; }
+.fiche { margin: 0.1em 0; font-size: 0.92em; }
+.writers { display: flex; flex-direction: column; gap: 0.4em; max-height: 24em; overflow-y: auto; padding-right: 0.3em; overscroll-behavior: contain; }
+h3 { font-size: 0.95em; margin: 0.4em 0 0.1em; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* 22/12 : l'atelier en silhouettes. L'encre est ce qu'il reste de forces ; à vide, la personne se couche. */
+
+/* Mobile : le mode test tient sur une bande défilante en bas ; le journal ne s'étire pas sans fin. */
+@media (max-width: 760px) {
+  .test-panel { overflow-x: auto; }
+  .test-panel .row { flex-wrap: nowrap; }
+  .test-panel .btn { white-space: nowrap; }
+  .journal-panel .log { max-height: 30em; overflow-y: auto; }
+}
+
+/* Les blocs tenus par une IA, puis tout l'écran. */
+.ai { background: var(--paper); color: var(--ink); }
+.panel.ai { border-color: var(--noir); }
+.ai .k { color: var(--ink-2); }
+html.dark .panel { background: var(--paper); color: var(--ink); border-color: var(--rule); }
+.stack { display: flex; flex-direction: column; gap: 0.35em; }
+.flux { display: flex; flex-direction: column; align-items: stretch; gap: 0; font-size: 0.85em; padding: 0.4em 0; border-bottom: 1px solid var(--ink-2); }
+.flux-step { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6em; padding: 0.1em 0.5em; border: 1px dashed currentColor; opacity: 0.45; }
+.flux-step.on { opacity: 1; border-style: solid; }
+.flux-val { font-size: 0.85em; }
+.flux-arrow { opacity: 0.35; text-align: center; line-height: 1; height: 0.9em; font-size: 0.8em; }
+.flux-arrow.on { opacity: 1; animation: flux-go 1.2s linear infinite; }
+@keyframes flux-go { 0% { transform: translateY(-1px); } 50% { transform: translateY(2px); } 100% { transform: translateY(-1px); } }
+html.no-blink .flux-arrow.on { animation: none; }
+.small { font-size: 0.85em; }
+.log .line-big { font-size: 1.5em; font-weight: 700; }
+
+/* 22/12 : le carré météo, sous le bloc Commerce. */
+.weather { display: block; width: 100%; }
+.weather-case { background: var(--paper-2); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--rule); border-radius: 10px; padding: 10px 10px 0; }
+/* La vitre : 36 × 36 pixels de dessin, agrandis d'un nombre entier pour rester nets ; le boîtier prend le reste. */
+.weather-screen { position: relative; width: 100%; width: round(down, 100%, 36px); aspect-ratio: 1; margin: 0 auto; background: var(--paper); color: var(--ink); border-radius: 6px; overflow: hidden; }
+.weather-screen::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: repeating-linear-gradient(to bottom, transparent 0 3px, rgba(30, 28, 25, 0.1) 3px 4px); box-shadow: inset 0 0 14px rgba(30, 28, 25, 0.35); pointer-events: none; }
+.weather-screen > svg { display: block; width: 100%; height: 100%; fill: currentColor; shape-rendering: crispEdges; }
+.weather-text { display: flex; align-items: center; gap: 0.9em; padding: 0.55em 0.3em; font-size: 0.85em; line-height: 1.2; white-space: nowrap; }
+.weather-vent { flex: 1; min-width: 0; height: 9px; background: repeating-linear-gradient(to bottom, var(--rule) 0 1px, transparent 1px 4px); }
+.weather-knob { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: 50%; background: linear-gradient(var(--ink), var(--ink)) center top / 1.5px 6px no-repeat; }
+.weather-knob.turned { transform: rotate(60deg); }
+.weather[data-sky='e'] .weather-screen { background: var(--noir); color: var(--blanc); box-shadow: 0 0 0 1.5px var(--rule); }
+.weather .fall { animation: fall-d 0.9s steps(6) infinite; }
+.weather[data-sky='e'] .fall { animation: fall-e 3s steps(5) infinite; }
+@keyframes fall-d { to { transform: translateY(6px); } }
+@keyframes fall-e { to { transform: translateY(5px); } }
+html.no-blink .weather .fall { animation: none; }
+@media (prefers-reduced-motion: reduce) { .weather .fall, .weather[data-sky='e'] .fall { animation: none; } }
+.panel-meteo, .panel-ecran, html.dark :is(.panel-meteo, .panel-ecran) { border: none; background: none; padding: 0; }
+.panel-ecran .weather-case { box-shadow: none; }
+/* 24/12 : l'écran des IA. Fond noir ; la toile garde des pixels entiers et peut dépasser d'un cheveu, la vitre la coupe. */
+.dream-screen { width: round(down, 100%, 8px); aspect-ratio: 1; box-shadow: 0 0 0 1.5px var(--rule); }
+.dream-screen > canvas { display: block; image-rendering: pixelated; }
+.dream-screen::after { background: none; box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45); }
+
+/* 22/12 : l'IA répond quand on ouvre son message. */
+.ai-said { font-style: italic; color: var(--ink-2); }
+.ai-reply { font-size: 1.25em; }
+
+/* Les messages des IA, en noir dans la console et dans l'historique. */
+.overlay-box > .log .line.ai { padding: 0.2em 0.4em; }
+
+/* 22/12 : la section unique d'améliorations. L'IA s'y lit en blanc sur noir. */
+.panel-ameliorations { border: 2px solid var(--ink); }
+.panel-ameliorations .btn.tech { position: relative; width: 100%; padding-top: 1.45em; }
+.panel-ameliorations .btn.tech .theme { position: absolute; top: 0.45em; left: 1.1em; font-size: 0.7em; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.8; }
+/* Grisée, une ligne IA reste noire : seul son texte s'éteint. */
+.panel-ameliorations .btn.tech.theme-ia:disabled { opacity: 1; color: #8f897d; }
+.panel-ameliorations .btn.tech .cost { flex-basis: 100%; }
+.panel-ameliorations .btn.tech .cost:not(:empty)::before { content: none; }
+
+/* ── Écran unique ──────────────────────────────
+   Cinq colonnes, les blocs à leur taille d'origine, le tout réduit pour que l'espace maximal occupé par le jeu tienne
+   dans la fenêtre : une feuille de 110 em sur --sheet-h, centrée.
+   Chaque bloc commence à une hauteur fixe (--y), calée sur la plus grande taille de ceux d'au-dessus. */
+@media (min-width: 900px) and (min-height: 480px) {
+  :root { --sheet-h: 67.1; }
+  html:has(.test-panel:not([hidden])) { --sheet-h: 70.1; }
+  body { font-size: calc(min(100vw / 110.2, 100vh / (var(--sheet-h) + 0.2)) * var(--text-scale)); }
+  .btn { min-height: 2.6em; min-width: 2.6em; }
+  .btn.small { min-height: 2.65em; }
+  .shell { height: 100vh; min-height: calc(var(--sheet-h) * 1em); }
+  header.top { flex: none; }
+  .top-row, .panels { width: 108.4em; margin-inline: auto; }
+  .test-panel { flex: none; height: 3em; overflow: hidden; }
+  .test-panel .row { flex-wrap: nowrap; }
+  .game { min-height: 0; }
+  .panels { height: 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 3.1em; row-gap: 0.6em; align-items: stretch; }
+  .col { position: relative; }
+  /* La console au centre, sous les trois colonnes du milieu ; la première et la dernière descendent jusqu'en bas. */
+  .col-production { grid-column: 1; grid-row: 1 / 3; }
+  .col-ameliorations { grid-column: 2; grid-row: 1; }
+  .col-commerce { grid-column: 3; grid-row: 1; }
+  .col-ia { grid-column: 4; grid-row: 1; }
+  .col-monde { grid-column: 5; grid-row: 1 / 3; }
+  .side { order: 0; position: static; grid-column: 2 / 5; grid-row: 2; }
+  .side .console-panel { height: 100%; justify-content: center; padding: 0 2em; }
+  .side .log { flex: none; }
+  .side .console-panel .line-big { font-size: 1.15em; }
+  .side .console-panel .log.long { font-size: 1.1em; line-height: 1.2; }
+  .side .console-panel .log.longer { font-size: 1.05em; line-height: 1.2; }
+  .weather-case { padding: 0.6em 0.6em 0; }
+  @media (min-resolution: 2dppx) { .weather-screen { width: round(down, 100%, 18px); } }
+    /* L'écran des IA prend toute la largeur de la colonne. */
+  .weather-screen.dream-screen { width: 100%; }
+
+  .col > .panel { position: absolute; left: 0; right: 0; top: var(--y, 0); }
+  .panel-presse { --y: 9.4em; }
+  .panel-atelier { --y: 25.7em; }
+  .col-ameliorations > .panel-meteo { --y: 36.6em; }
+  .col-commerce > .panel-lignees { --y: 36.3em; }
+  /* L'écran des IA s'achète : les serveurs descendent d'un cran, une seule fois. */
+  .col-ia:has(> .panel-ecran:not([hidden])) > :is(.panel-machine, .panel-verbatim) { --y: 23.1em; }
+  .panel-lexique { --y: 20.6em; }
+}
