@@ -1,4 +1,4 @@
-/** L'écran des IA */
+/** L'écran des IA. Hélios y parle aussi (27/12, ui/chat.ts). */
 import type { PanelDef } from './types';
 import { dreamBox } from '../dream';
 
@@ -11,5 +11,5 @@ export const ecranPanel: PanelDef = {
   hideTitle: true,
   visible: (v) => v.dream !== null,
   dark: () => true,
-  build: (p) => [dreamBox(p.bind, p.view)],
+  build: (p) => [dreamBox(p)],
 };

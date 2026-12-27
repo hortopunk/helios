@@ -8,7 +8,10 @@ import { B } from '../data/balance';
 import { bookQuality, reach } from './compute';
 import { postBoost } from './chiefs';
 import { fameGain } from './fame';
+import { crewGain } from './writers';
 import { cutting, salesLeft } from './crisis';
+import { mood } from './chat';
+import { work } from './commande';
 
 const has = (s: RO, id: string) => (s.tech.owned[id] ?? 0) > 0;
 
@@ -60,7 +63,7 @@ export function humanShare(s: RO): number {
 
 /** Tout ce qui achète ; l'éditrice et le marketing, remplacés par des IA, en touchent davantage. */
 function audience(s: RO): number {
-  return (humanBuyers(s) + aiBuyers(s)) * postBoost(s, 'editrice') * postBoost(s, 'marketing');
+  return (humanBuyers(s) + aiBuyers(s)) * crewGain(s) * postBoost(s, 'editrice') * postBoost(s, 'marketing');
 }
 
 export function marketCap(s: RO): number {
@@ -74,9 +77,38 @@ export function demandGain(s: RO): number {
   return g;
 }
 
+/** L'élan d'Imprimer compte tant que nos IA n'écrivent pas ; Calculer prend ensuite la suite. */
+export function elanOn(s: RO): boolean {
+  return s.press.level >= 1 && !has(s, 'AS03');
+}
+
+/** Ce que l'élan ajoute aux ventes (27/12, D22) : les livres à peine imprimés partent plus vite. */
+export function spur(s: RO): number {
+  return elanOn(s) ? 1 + (B.press.elan.sell - 1) * (s.press.elan ?? 0) : 1;
+}
+
 /** Demande en exemplaires par seconde (08 §4.6). */
 export function demand(s: RO): number {
-  return demandAt(s, s.market.price);
+  return demandAt(s, s.market.price) * spur(s);
+}
+
+/** Ce que le prix laisse de la demande de référence ; un livre cher fait fuir les humains, tant qu'ils sont seuls à acheter. */
+function priceEffect(s: RO, price: number): number {
+  const { refPrice, elasticity, dear } = B.demand;
+  const e = Math.pow(refPrice / price, elasticity);
+  return price > dear.from && !platformOpen(s) ? e * Math.pow(dear.from / price, dear.exp) : e;
+}
+
+/** Ce que la maison peut livrer : la presse ou les canaux. */
+const room = (s: RO): number => Math.min(pressKappa(s), marketCap(s));
+
+/** Le prix où le public et ce que la maison peut livrer (`most`) s'équilibrent. */
+export function fairPrice(s: RO, most = room(s)): number {
+  const { refPrice, elasticity, dear } = B.demand;
+  const r = wish(s) / Math.max(1e-12, most);
+  const p = refPrice * Math.pow(r, 1 / elasticity);
+  if (p <= dear.from || platformOpen(s)) return p;
+  return dear.from * Math.pow(r * priceEffect(s, dear.from), 1 / (elasticity + dear.exp));
 }
 
 /**
@@ -84,14 +116,17 @@ export function demand(s: RO): number {
  * Demande à un prix donné (le conseil du responsable marketing compare plusieurs prix).
  */
 export function demandAt(s: RO, price: number): number {
-  const { refPrice, elasticity } = B.demand;
-  return Math.min(wish(s) * Math.pow(refPrice / price, elasticity), marketCap(s));
+  return Math.min(wish(s) * priceEffect(s, price), marketCap(s));
 }
 
-/** Demande au prix de référence. */
+/**
+ * Demande au prix de référence. Le roman que le joueur vient de finir fait courir le public quelques
+ * secondes. C'est un nombre de lecteurs, pas un pourcentage : il compte quand on est seul, et se perd dans la foule ensuite.
+ */
 function wish(s: RO): number {
   const { k, exp } = B.demand;
-  return k * Math.pow(Math.max(0, s.catalog.attract), exp) * Math.pow(B.campaign.level, s.market.campaigns) * (1 + s.hidden.dpub) * demandGain(s) * fameGain(s) * audience(s) * s.schism.gain;
+  const fresh = (s.house.fresh ?? 0) > 0 ? B.write.fresh.readers : 0;
+  return fresh + k * Math.pow(Math.max(0, s.catalog.attract), exp) * Math.pow(B.campaign.level, s.market.campaigns) * demandGain(s) * fameGain(s) * audience(s);
 }
 
 /**
@@ -101,9 +136,8 @@ function wish(s: RO): number {
 export function demandWord(s: RO): 0 | 1 | 2 | 3 | 4 {
   if (cutting(s, 'ia') || s.catalog.count < 1) return 0;
   const W = B.demandWords;
-  const { refPrice, elasticity } = B.demand;
-  const price = s.staff.autoPrice ? refPrice : s.market.price;
-  const r = (wish(s) * s.money.trust * Math.pow(refPrice / price, elasticity)) / Math.max(W.hand, pressKappa(s));
+  const price = s.staff.autoPrice ? B.demand.refPrice : s.market.price;
+  const r = (wish(s) * s.money.trust * priceEffect(s, price)) / Math.max(W.hand, pressKappa(s));
   const i = W.steps.findIndex((x) => r < x);
   return (i < 0 ? 4 : i) as 0 | 1 | 2 | 3 | 4;
 }
@@ -112,14 +146,13 @@ export function demandWord(s: RO): 0 | 1 | 2 | 3 | 4 {
  * Recettes possibles une fois le prix ajusté, à un facteur près (24/12) : le prix monte jusqu'à ce que le public et ce que
  * la maison peut livrer (presse ou canaux) s'équilibrent. Sert à mesurer ce qu'un achat rapporte.
  */
-export function potential(s: RO): number {
-  const room = Math.min(pressKappa(s), marketCap(s));
-  return Math.pow(wish(s), 1 / B.demand.elasticity) * Math.pow(room, 1 - 1 / B.demand.elasticity);
+export function potential(s: RO, most = room(s)): number {
+  return (fairPrice(s, most) / B.demand.refPrice) * most;
 }
 
 /** Débit de la presse, ralenti si l'énergie manque (08 §4.9) ; tant qu'aucune source n'est à nous, elle garde le courant de la ville. */
 export function pressKappa(s: RO): number {
-  return (B.press.kappa[s.press.level] ?? 0) * quarters(s) * postBoost(s, 'cheffe') * (s.energy.prod > 0 ? Math.max(B.energy.pressFloor, s.energy.perf) : 1);
+  return (B.press.kappa[s.press.level] ?? 0) * quarters(s) * postBoost(s, 'presse') * (s.energy.prod > 0 ? Math.max(B.energy.pressFloor, s.energy.perf) : 1);
 }
 
 function addStock(s: GameState, n: number): void {
@@ -149,13 +182,24 @@ export function priceStep(price: number, dir: number): number {
   return p < 5 * unit ? unit / 10 : unit / 2;
 }
 
-/** Un clic sur Imprimer (vieille presse). */
+/** Palier de l'impression à la main (27/12) : 0, la vieille presse ; 3, la presse offset. */
+export function handTier(s: RO): number {
+  return ['PR1', 'PR2', 'PR3'].filter((id) => has(s, id)).length;
+}
+
+/** Livres qu'imprime un clic : il grossit avec la machine. */
+export function perClick(s: RO, elan = 0): number {
+  return Math.round(B.press.hand[handTier(s)] * (1 + elan));
+}
+
+/** Un clic sur Imprimer. */
 export function printClick(s: GameState): boolean {
   if (s.press.level < 1 || s.catalog.count < 1) return false;
-  // 21/12 (lot C) : un clic vaut deux exemplaires (le temps du jeu passe deux fois plus vite).
-  const n = B.timeScale;
+  const n = perClick(s, elanOn(s) ? s.press.elan : 0);
   addStock(s, n);
   s.market.printed += n;
+  work(s, 'print', s.press.elan ?? 0);
+  if (elanOn(s)) s.press.elan = Math.min(1, (s.press.elan ?? 0) + B.press.elan.click);
   return true;
 }
 
@@ -166,14 +210,17 @@ export const marketSystem: System = (s, ctx) => {
     s.events.fired['acheteurs.dernier'] = s.time.play;
     ctx.log('console.acheteurs.dernier');
   }
+  if (s.press.elan) s.press.elan = s.press.elan < 1e-3 ? 0 : s.press.elan * Math.pow(0.5, dt / B.press.elan.half);
   const D = demand(s);
   m.demand = D;
 
   // Impression automatique (rotative) : garder 30 s de demande en stock.
-  const kappa = pressKappa(s);
+  // Quand Hélios est content, la presse suit : sans cela, le stock s'épuiserait avant la fin de l'effet.
+  const eager = Math.max(1, mood(s));
+  const kappa = pressKappa(s) * eager;
   if (kappa > 0) {
     const stock = stockTotal(s);
-    const want = Math.max(0, B.press.stockSeconds * Math.max(D, 0.2) - stock);
+    const want = Math.max(0, B.press.stockSeconds * Math.max(D, 0.2) * eager - stock);
     const n = Math.min(kappa * dt, want);
     if (n > 0) {
       addStock(s, n);
@@ -197,6 +244,8 @@ export const marketSystem: System = (s, ctx) => {
   const a = dt / 5;
   m.salesRate += (sold / dt - m.salesRate) * a;
   m.revenueRate += ((sold * m.price) / dt - m.revenueRate) * a;
+  m.steadyRate ??= m.revenueRate;
+  m.steadyRate += ((sold * m.price) / dt / spur(s) / mood(s) - m.steadyRate) * a;
 
   // Vieillissement : un exemplaire non vendu après 60 jours passe en invendus.
   while (m.stock.length && s.time.day - m.stock[0].day > B.unsoldDays) {

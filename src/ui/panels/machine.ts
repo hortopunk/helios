@@ -6,9 +6,10 @@ import { fmt } from '../../core/format';
 import type { PanelDef } from './types';
 import type { View } from '../view';
 import type { Action } from '../../systems/actions';
-import { gauge, kv, techList, progressBar, tapButton } from '../widgets';
+import { degrees, gauge, kv, techList, progressBar, tapButton } from '../widgets';
 import { plusOne } from './maison';
 import { chief } from './equipe';
+import { dealBar } from './commande';
 
 type MV = NonNullable<View['machine']>;
 const EMPTY: MV = { v: 1, name: '', next: '', writes: false, powered: false, supply: 0, need: 0, version: null, ready: false, cut: null };
@@ -35,23 +36,29 @@ export const machinePanel: PanelDef = {
     p.bind.text(main, () => (m().ready ? t('ui.btn.sortir', { modele: m().next }) : t(busy() ? 'ui.btn.agrandir' : 'ui.btn.calculer')));
     p.bind.show(main, () => m().writes && m().powered);
     // La barre du modèle en route et l'achat du suivant se relaient à la même place, pour que rien ne bouge sous la souris.
-    const bar = progressBar(p, 'ui.serveurs.lecture', () => m().version ?? 0, busy, false, true);
+    // Avec son pourcentage, sous « Agrandir le modèle ».
+    const bar = progressBar(p, 'ui.serveurs.lecture', () => m().version ?? 0, busy);
     const barLabel = bar.querySelector<HTMLElement>('.k')!;
     p.bind.text(barLabel, () => m().next);
     const model = h('div', { class: 'model-slot' }, bar, techList(p, (x) => MODEL.has(x.id)));
     p.bind.show(model, () => busy() || v().techs.some((x) => MODEL.has(x.id)));
     const tokens = h('div', { class: 'stack' },
-      kv(p, 'ui.serveurs.tokens', () => `${fmt(m().supply)} / ${fmt(m().need)} ${t('ui.unite.tps')}`),
+      kv(p, 'ui.serveurs.tokens', () => t('ui.serveurs.part', { p: fmt(m().need > 0 ? Math.floor((100 * m().supply) / m().need) : 100), a: fmt(m().supply), b: fmt(m().need) })),
       gauge(p, 'ui.serveurs.tokens', () => m().supply, () => m().need));
     p.bind.show(tokens, () => m().writes);
-    return [
+    // 26/12, fin 2 : Hélios se laisse surchauffer ; il ne reste ici que la température.
+    const burning = degrees(p, 'ui.serveurs.chaleur', () => v().dying?.temp ?? 0);
+    const work = h('div', { class: 'stack' },
       chief(p, 'info'),
       kv(p, 'ui.serveurs.version', () => m().name),
       tokens,
       main,
+      dealBar(p, 'compute'),
       model,
       kv(p, 'ui.serveurs.decoupes', () => fmt(m().cut ?? 0), () => m().cut !== null),
-      techList(p, (x) => !MODEL.has(x.id) && techHome(x.id, x.group) === 'machine'),
-    ];
+      techList(p, (x) => !MODEL.has(x.id) && techHome(x.id, x.group) === 'machine'));
+    p.bind.show(burning, () => v().dying !== null);
+    p.bind.show(work, () => v().dying === null);
+    return [burning, work];
   },
 };

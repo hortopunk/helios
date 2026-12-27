@@ -1,6 +1,6 @@
 /**
  * Catalogue (08 §4.6, §4.11) : publication des manuscrits, titres générés, attractivité.
- * Tranches : s.catalog, s.corpus (versement du texte humain), s.inspiration.
+ * Tranches : s.catalog, s.corpus (versement du texte humain).
  */
 import type { System } from '../core/engine';
 import type { GameState, TitleRec } from '../core/state';
@@ -34,7 +34,6 @@ export function initCatalog(s: GameState): void {
 }
 
 export const catalogSystem: System = (s, ctx) => {
-  const total = s.inspiration.total;
   let titled = 0;
   let human = 0;
   for (const m of ctx.flows.manuscripts) {
@@ -47,26 +46,13 @@ export const catalogSystem: System = (s, ctx) => {
     // 20/12 : poids d'un livre d'auteur·ice (un par an, mais un vrai livre).
     const wc = count * (m.wt ?? 1);
     const wv = wc * (m.cw ?? 1) * B.wordsPerBook;
-    const iota = m.iota;
-    s.catalog.attract += wc * iota * B.catalog.kA;
-    s.inspiration.points += wc * iota;
-    s.inspiration.total += wc * iota;
+    s.catalog.attract += wc * m.iota * B.catalog.kA;
     s.corpus.Hnew += wv * m.eta;
-    // Les prête-plumes lisent des livres Hélios : une part de leur texte est synthétique sans le savoir.
+    // Les auteur·ices lisent des livres Hélios : une part de leur texte est synthétique sans le savoir.
     if (m.origin !== 'i') s.corpus.Hfake += wv * m.eta * B.chi.writerShare * s.hidden.chi;
     s.hidden.Spool += wv * (1 - m.eta);
     human += wv * m.eta;
-    if (m.origin === 'i') s.inspiration.ai += wc * iota;
-    else if (m.origin === 'x') {
-      // Panachage (08 §4.4) : la part humaine et la part IA de l'inspiration du manuscrit.
-      const w = s.writers.list.find((x) => x.id === m.writer);
-      const human = w ? Math.min(m.iota, w.talent * m.eta) : m.iota * m.eta;
-      s.inspiration.human += wc * human;
-      s.inspiration.ai += wc * (m.iota - human);
-    } else s.inspiration.human += wc * m.iota;
   }
-  // Ce qui rentre d'inspiration, lissé : les idées et les modèles y calent leur prix (tech/registry.ts).
-  s.inspiration.rate += ((s.inspiration.total - total) / ctx.dt - s.inspiration.rate) * Math.min(1, ctx.dt / 20);
   // Apport humain au corpus (Gmots/s), lissé sur 10 s (suivi du simulateur).
   s.corpus.humanRate += (human / ctx.dt - s.corpus.humanRate) * (ctx.dt / 10);
   s.catalog.attract -= (s.catalog.attract / B.catalog.decay) * ctx.dt;

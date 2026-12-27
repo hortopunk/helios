@@ -3,14 +3,14 @@
  * entraînement avec la règle des 20 mots par paramètre, époques, pureté Π, dérive Λ, l'Aube.
  * Tranches : s.machine, s.corpus, s.hidden (ρ, Π, Λ, l'Aube).
  */
-import type { System } from '../core/engine';
+import { idle, type System } from '../core/engine';
 import type { GameState, RO } from '../core/state';
 import { t } from '../i18n/t';
 import { feasting, festival } from './theology';
-import { onEpoch } from './schism';
 import { memoryLeft } from './souvenir';
 import { B } from '../data/balance';
-import { postBoost } from './chiefs';
+import { growth } from './chat';
+import { postBoost, postTokens } from './chiefs';
 
 const M = B.machine;
 const has = (s: RO, id: string) => (s.tech.owned[id] ?? 0) > 0;
@@ -29,19 +29,20 @@ export function bookQuality(s: RO): number {
   return B.books.reduce((q, b) => (has(s, b.id) ? q * b.quality : q), 1);
 }
 
-/** Les tokens, comme le courant. Ce que la puissance de calcul produit, ce que les auteurs IA demandent (en puces). */
+/** Les tokens, comme le courant. Ce que la puissance de calcul produit, ce que les auteurs IA demandent (en puces), et les postes qu'HÉLIOS tient (27/12). */
 export function tokenSupply(s: RO): number {
   return Math.max(0, s.machine.pu * s.machine.perf);
 }
 export function tokenNeed(s: RO): number {
-  return Math.max(0, s.machine.agents);
+  return Math.max(0, s.machine.agents) * (1 + postTokens(s));
 }
 
 /** Manuscrits par seconde écrits par les IA : le plus rare des deux commande, l'autre compte encore un peu. */
 export function aiRate(s: RO): number {
   if (!has(s, 'AS03')) return 0;
-  const a = tokenSupply(s);
-  const b = tokenNeed(s);
+  // Les postes se servent comme les auteurs : il reste à ceux-ci leur part des tokens.
+  const a = tokenSupply(s) / (1 + postTokens(s));
+  const b = Math.max(0, s.machine.agents);
   const both = Math.pow(Math.min(a, b), 1 - M.spare) * Math.pow(Math.max(a, b), M.spare);
   return M.perChip * both * (1 + (M.push.max - 1) * s.machine.push) * (festival(s) ? B.ending.feteMult : 1);
 }
@@ -61,7 +62,9 @@ export function growing(s: RO): boolean {
 /** Agrandir le modèle : un clic, un centième du travail. */
 export function growClick(s: GameState): boolean {
   if (!growing(s) || versionReady(s)) return false;
-  s.machine.grown += 1 / M.grow.clicks;
+  s.machine.grown += growth(s) / M.grow.clicks;
+  // 27/12 (A25) : l'élan continue, le joueur ne choisit pas quand le modèle grandit.
+  s.machine.push = Math.min(1, s.machine.push + M.push.click);
   return true;
 }
 
@@ -77,9 +80,9 @@ export function writingGain(s: RO): number {
   return g;
 }
 
-/** Chaque modèle écrit bien plus vite que le précédent (24/12). `aiRate` règle l'inspiration et le corpus ; ceci, ce qui se vend. */
+/** Chaque modèle écrit bien plus vite que le précédent (24/12). `aiRate` règle le corpus ; ceci, ce qui se vend. */
 export function aiSpeed(s: RO): number {
-  return Math.pow(M.modelSpeed, s.machine.v - 1) * writingGain(s) * postBoost(s, 'info') * memoryLeft(s);
+  return Math.pow(M.modelSpeed, s.machine.v - 1) * writingGain(s) * postBoost(s, 'cheffe') * postBoost(s, 'info') * memoryLeft(s);
 }
 
 export function aiBooks(s: RO): number {
@@ -97,7 +100,7 @@ export function reach(s: RO): number {
 /** Lecture du modèle en cours, en Gmots/s : seul, il lui faut `grow.alone` secondes de jeu ; les clics font le reste. */
 export function trainingRate(s: RO): number {
   if (!growing(s) || versionReady(s)) return 0;
-  return (versionData(s) / M.grow.alone) * Math.min(1, s.machine.perf);
+  return (versionData(s) / M.grow.alone) * growth(s) * Math.min(1, s.machine.perf);
 }
 
 export function versionData(s: RO): number {
@@ -143,7 +146,6 @@ function completeEpoch(s: GameState, ctx: Parameters<System>[1]): void {
   m.epochHuman = 0;
   m.epochBelieved = 0;
   if (h.aube >= 0) h.epochsSinceAube++;
-  onEpoch(s, ctx);
   // Premier passage à chaque stade de langue (simulateur, journal de bord).
   const st = languageStage(h.Lambda);
   const f = s.events.fired;
@@ -203,8 +205,8 @@ export const computeSystem: System = (s, ctx) => {
   const m = s.machine;
   const dt = ctx.dt;
   m.push *= Math.pow(0.5, dt / M.push.half);
-  // Fête de l'Aube : ni écriture des IA ni entraînement (02 §4.4).
-  if (feasting(s)) {
+  // Fête de l'Aube, ou grève du chantage : ni écriture des IA ni entraînement (02 §4.4).
+  if (feasting(s) || idle(s)) {
     m.aiRate = 0;
     m.T = 0;
     return;

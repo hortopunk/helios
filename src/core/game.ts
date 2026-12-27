@@ -78,12 +78,6 @@ export class Game {
     return applyAction(this.state, a, (key, vars, ch) => pushLog(this.state, this.bus, key, vars, ch));
   }
 
-  /** Pause automatique (arrière-plan) : sauvegarde immédiate. */
-  async suspend(): Promise<void> {
-    this.paused = true;
-    if (this.state.meta.started) await this.save();
-  }
-
   resume(): void {
     this.paused = false;
   }

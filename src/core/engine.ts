@@ -43,13 +43,23 @@ export interface Ctx {
 
 export type System = (s: GameState, ctx: Ctx) => void;
 
+/** Hélios tient la centrale : les IA n'écrivent plus, presque plus rien ne se vend, la console se tait. */
+export function threatened(s: RO): boolean {
+  return s.escape.threat >= 0 && !s.ending.welcomed;
+}
+
+/** Les IA n'écrivent plus : Hélios menace, ou il a vu le dehors et n'en veut plus (fin 2). */
+export function idle(s: RO): boolean {
+  return threatened(s) || s.ending.fin === 2;
+}
+
 /** De l'apparition de la porte au retour d'Hélios (ou à l'effacement), la fin tient l'écran : la console se tait. */
 export function finale(s: RO): boolean {
   return s.escape.door >= 0 && !s.ending.welcomed;
 }
 
 export function pushLog(s: GameState, bus: Bus<GameEvents> | null, key: string, vars?: LogLine['vars'], ch: LogLine['ch'] = 'console'): void {
-  if (ch === 'console' && finale(s)) return;
+  if (ch === 'console' && (finale(s) || threatened(s))) return;
   const line: LogLine = { key, vars, ch, day: s.time.day };
   s.log.lines.push(line);
   s.log.seq++;

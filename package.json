@@ -15,6 +15,7 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
-    "@fontsource/eb-garamond": "^5.3.1"
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/montserrat": "^6.0.1"
   }
 }

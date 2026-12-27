@@ -1,5 +1,4 @@
 /** Votre roman (19/12) : le premier geste du jeu. Écrire ajoute des titres au catalogue. */
-import { h } from '../dom';
 import { t } from '../../i18n/t';
 import { fmt } from '../../core/format';
 import type { PanelDef } from './types';
@@ -24,12 +23,14 @@ export const romanPanel: PanelDef = {
     const write = tapButton(t('ui.btn.ecrire'), (b) => {
       if (p.act({ type: 'write' })) plusOne(b);
     }, 'btn big primary human');
-    write.dataset.libre = '';
     p.bind.show(write, () => v().house.canWrite);
     // 20/12 : au tout début, un seul bouton, Balayer l'atelier.
-    const sweep = h('button', { class: 'btn big primary', onclick: () => p.act({ type: 'sweep' }) }, t('projet.balayer.nom'));
-    p.bind.show(sweep, () => v().house.sweep < 0);
-    const sweepBar = progressBar(p, 'projet.balayer.nom', () => Math.max(0, v().house.sweep), () => v().house.sweep >= 0 && v().house.sweep < 1);
+    // Il reste là pendant le balayage, et chaque clic l'accélère.
+    const sweep = tapButton(t('projet.balayer.nom'), (b) => {
+      if (p.act({ type: 'sweep' })) plusOne(b);
+    }, 'btn big primary');
+    p.bind.show(sweep, () => v().house.sweep < 1);
+    const sweepBar = progressBar(p, 'projet.balayer.nom', () => Math.max(0, v().house.sweep), () => v().house.sweep >= 0 && v().house.sweep < 1, true);
     const own = progressBar(p, 'ui.maison.roman', () => v().house.own, () => v().house.canWrite, true);
     const titles = kv(p, 'ui.commerce.titres', () => fmt(v().catalog.count), () => few() && (v().house.written > 0 || v().catalog.count > 0));
     // Sans son pourcentage, la barre prend toute la largeur du bouton.

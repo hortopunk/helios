@@ -37,17 +37,29 @@ export function avgTalent(s: RO): number {
   return n ? s.writers.list.reduce((a, w) => a + (present(w) ? w.talent * size(w) : 0), 0) / n : 0;
 }
 
+/** Un nombre rond : 12 donne 10, 137 donne 140. */
+function tens(n: number): number {
+  const u = 10 ** Math.max(1, Math.floor(Math.log10(Math.max(1, n))) - 1);
+  return Math.round(n / u) * u;
+}
+
+/** Ce que l'atelier fait vendre, une fois nos IA au travail : des livres écrits par des gens. */
+export function crewGain(s: RO): number {
+  return has(s, 'AS03') ? Math.pow(1 + headcount(s) / B.crew.from, B.crew.exp) : 1;
+}
+
 /** Contrats signés d'un coup : un par un jusqu'à 20 personnes, puis par 10, par 100, par 1 000… */
 export function hireBatch(s: RO): number {
+  if (has(s, 'AS03')) return Math.max(B.crew.least, tens(headcount(s) * B.crew.lot));
   const x = headcount(s) / B.cost.contracts.solo;
   return x < 1 ? 1 : 10 ** (Math.floor(Math.log10(x) + 1e-9) + 1);
 }
 
 /** Prix du prochain contrat, ou du prochain lot. */
 export function hireCost(s: RO): number {
-  const { base, growth, solo } = B.cost.contracts;
+  const { base, growth, late, solo } = B.cost.contracts;
   const n = headcount(s);
-  return Math.round(base * Math.pow(growth, Math.min(n, solo)) * Math.max(1, n / solo) * hireBatch(s));
+  return Math.round(base * Math.pow(has(s, 'AS03') ? late : growth, Math.min(n, solo)) * Math.max(1, n / solo) * hireBatch(s));
 }
 
 function makeWriter(s: GameState, name: string, n: number): Writer {
@@ -75,10 +87,11 @@ export function initWriters(_s: GameState): void {}
 /** Écrire à la main : un clic fait avancer le roman du joueur. */
 export function writeClick(s: GameState): boolean {
   if (s.house.sweep < 1) return false;
-  s.house.own += (s.house.computer ? B.write.computer : 1) / B.write.clicks;
+  s.house.own += ((s.house.computer ? B.write.computer : 1) * (has(s, 'EC1') ? B.write.checker : 1)) / B.write.clicks;
   if (s.house.own >= 1 - 1e-9) {
     s.house.own = 0;
     s.house.written++;
+    s.house.fresh = B.write.fresh.seconds;
   }
   return true;
 }
@@ -103,6 +116,13 @@ export function hireWriter(s: GameState, n = 1): void {
     if (!used.has(name)) break;
   }
   s.writers.list.push(makeWriter(s, name, n));
+}
+
+/** Renvoyer tout l'atelier : plus un salaire, plus un livre écrit par une personne. */
+export function dismissAll(s: GameState): void {
+  for (const w of s.writers.list) if (present(w)) w.status = 'fired';
+  s.writers.whip = 0;
+  delete s.money.fixed.crew;
 }
 
 /** Commande permanente : dès l'ordinateur, l'atelier n'attend plus les commandes une à une. */
@@ -136,6 +156,11 @@ export function writerRate(s: RO, w: RO['writers']['list'][number]): number {
   return B.writer.baseRate * (w.speed ?? 1) * productionMultiplier(s) * whipping(s) * size(w);
 }
 
+/** Ce que `n` contrats de plus écriraient par an, sans compter la pression : des gens de vitesse moyenne. */
+export function contractsGain(s: RO, n: number): number {
+  return B.writer.baseRate * productionMultiplier(s) * n * B.year;
+}
+
 /** Livres par an d'une fiche (une personne ou un lot) au rythme actuel. */
 export function booksPerYear(s: RO, w: RO['writers']['list'][number]): number {
   return writerRate(s, w) * B.year;
@@ -151,10 +176,11 @@ export const writersSystem: System = (s, ctx) => {
   // Assistance Verbatim : volume ×(1+a), inspiration panachée, part humaine η = 1/(1+a).
   const a = effectiveA(s);
   const eta = 1 / (1 + a);
+  if (s.house.fresh) s.house.fresh = Math.max(0, s.house.fresh - ctx.dt);
   // Romans écrits à la main par le joueur.
   while (s.house.written > (s.house.flushed ?? 0)) {
     s.house.flushed = (s.house.flushed ?? 0) + 1;
-    ctx.flows.manuscripts.push({ origin: 'h', iota: B.write.iota, eta: 1 });
+    ctx.flows.manuscripts.push({ origin: 'h', iota: B.write.iota, eta: 1, wt: B.write.weight, cw: 1 / B.write.weight });
   }
   for (const w of s.writers.list) {
     if (!present(w)) continue;

@@ -86,7 +86,6 @@ export const eventsSystem: System = (s, ctx) => {
       if (d.id === 'IE18') ctx.log('console.debloque.matraquage');
     }
   }
-  if (s.house.computer && once(s, 'insp.msg')) ctx.log('console.debloque.inspiration');
   // 19/12 : chaque automatisme s'annonce le jour où il se débloque.
   for (const au of AUTOS) {
     if (autoUnlocked(s, au.id) && (has(s, `A_${au.id}`) || offered(s, `A_${au.id}`)) && once(s, "auto." + au.id)) {

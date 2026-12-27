@@ -3,7 +3,7 @@ import type { View } from '../view';
 import type { Action } from '../../systems/actions';
 import type { Column } from '../layout';
 
-export type TabId = 'maison' | 'atelier' | 'ventes' | 'idees' | 'machine' | 'monde' | 'lignees' | 'journal';
+export type TabId = 'maison' | 'atelier' | 'ventes' | 'idees' | 'machine' | 'monde' | 'journal';
 
 export const TABS: { id: TabId; key: string }[] = [
   { id: 'maison', key: 'ui.onglet.maison' },
@@ -12,7 +12,6 @@ export const TABS: { id: TabId; key: string }[] = [
   { id: 'idees', key: 'ui.onglet.idees' },
   { id: 'machine', key: 'ui.onglet.machine' },
   { id: 'monde', key: 'ui.onglet.monde' },
-  { id: 'lignees', key: 'ui.onglet.lignees' },
   { id: 'journal', key: 'ui.onglet.journal' },
 ];
 

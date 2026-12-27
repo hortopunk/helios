@@ -38,6 +38,12 @@ export function sourceMw(s: RO, id: string): number {
   return Math.round(x / u) * u;
 }
 
+/** Le vent et le charbon s'épuisent ; il en reste à vendre, à un prix qui n'en vaut plus la peine. */
+export function spent(s: RO, id: string): boolean {
+  const max = id === 'IN03' ? N.windMax : id === 'IN05' ? N.coalMax : Infinity;
+  return max < Infinity && (owned(s, id) >= max || s.machine.v >= N.smallUntil);
+}
+
 /** Puissance par source (MW). Rien au départ, il faut acheter la première. */
 export function sources(s: RO): Readonly<Record<string, number>> {
   return s.energy.mw;
@@ -59,6 +65,25 @@ export function outsideTemp(s: RO): number {
 export function skyBand(s: RO): 'a' | 'b' | 'c' | 'd' | 'e' {
   const i = B.eco.bands.findIndex((x) => s.hidden.E >= x);
   return (['a', 'b', 'c', 'd', 'e'] as const)[i < 0 ? 4 : i];
+}
+
+/**
+ * Le dessin change à chaque achat qui pollue. Le charbon se voit dans l'air, la saignée dans l'eau, le plomb
+ * et les quartiers rasés dans la terre et les fleurs. Le mot suit le dessin : pas de « Beau » dans la brume.
+ */
+export function outside(s: RO): { sky: 'a' | 'b' | 'c' | 'd' | 'e'; haze: number; water: number; harm: number } {
+  const L = N.look;
+  const lost = Math.min(1, Math.max(0, (B.eco.E0 - s.hidden.E) / L.lost));
+  const coal = owned(s, 'IN05');
+  const pumped = cooling(s) === 'saignee' ? L.pump + (1 - L.pump) * Math.min(1, s.hidden.nappe / L.nappe) : 0;
+  const seen = (['a', 'b', 'c', 'd'] as const)[Math.min(3, Math.max(coal, pumped > 0 ? 1 : 0))];
+  const band = skyBand(s);
+  return {
+    sky: seen > band ? seen : band,
+    haze: 1 - (1 - L.coal) ** coal * (1 - L.lostHaze * lost),
+    water: (1 - L.lostWater * lost) * (1 - pumped),
+    harm: Math.min(1, lost + (has(s, 'IN13') ? L.lead : 0)),
+  };
 }
 
 /** Plus il fait chaud dehors, plus il faut de courant pour refroidir les puces. */
@@ -100,13 +125,13 @@ export const energySystem: System = (s, ctx) => {
   e.prod = mwProd(s);
   e.cons = mwCons(s);
   e.perf = e.cons > 0 ? Math.min(1, e.prod / Math.max(e.cons, 1e-9)) : 1;
+  if (e.perf < 1 && has(s, 'AS03')) s.events.fired['courant.manque'] ??= s.time.play;
   // Panne : le quartier est dans le noir.
   if (cutting(s, 'panne')) {
     e.prod *= B.crisis.cut;
     e.perf = Math.min(e.perf, B.crisis.cut);
   }
-  // Pendant le Schisme, les factions se volent du calcul : une baisse que rien n'explique.
-  s.machine.perf = e.perf * (1 - s.schism.stolen);
+  s.machine.perf = e.perf;
 
   // Dommages par jour (1 jour = 1 s).
   const E = B.eco;

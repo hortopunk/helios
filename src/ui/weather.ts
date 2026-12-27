@@ -1,107 +1,82 @@
 /**
- * Le carré météo (22/12) : l'état de la planète, dessiné en pixels noir et blanc comme sur un vieux
- * téléphone. Cinq ciels (view.weather.sky, de a à e) : les arbres et le fleuve y disparaissent peu à peu.
+ * L'écran météo (22/12) : l'état de la planète, sans chiffre autre que la température. Le paysage en gris de
+ * paysage.ts, qui change à chaque achat qui pollue ; la température sur l'image, le temps qu'il fait dessous.
  */
 import { h } from './dom';
 import { t } from '../i18n/t';
 import type { Binder } from './bind';
 import type { View } from './view';
+import { GREYS, landscape, SIDE, type Outside } from './paysage';
 
-type Sky = NonNullable<View['weather']>['sky'];
+const STEP = 64;
+/** Vitesse des changements, par seconde : l'eau baisse plus lentement que la brume ne monte. */
+const PACE: Record<Exclude<keyof Outside, 'sky'>, number> = { haze: 0.35, water: 0.18, harm: 0.35, night: 0.35 };
+/** L'instant montré quand rien ne doit bouger. */
+const STILL = 3;
 
-const W = 36;
-/** Un écran carré ; le ciel monte, le fleuve descend jusqu'en bas. */
-const H = 36;
+const INKS = GREYS.map((c) => [...c, 255]);
 
-const SUN = ['......#......', '.#....#....#.', '..#.......#..', '....#####....', '...#######...', '...#######...', '##.#######.##', '...#######...', '...#######...', '....#####....', '..#.......#..', '.#....#....#.', '......#......'];
-const DISC = ['...#####...', '.#########.', '...........', '###########', '...........', '###########', '...........', '###########', '...........', '.#########.', '...#####...'];
-const HALF = ['...#.#.#...', '..#.#.#.#..', '.#.#.#.#.#.', '#.#.#.#.#.#', '.#.#.#.#.#.', '#.#.#.#.#.#', '.#.#.#.#.#.', '#.#.#.#.#.#', '.#.#.#.#.#.', '..#.#.#.#..', '...#.#.#...'];
-const CLOUD = ['.....####.......', '...########.###.', '.###############', '################', '.##############.'];
-const PUFF = ['...###....', '.#######..', '##########', '.########.'];
-const TREE = ['....#....', '...###...', '..#####..', '...###...', '..#####..', '.#######.', '..#####..', '.#######.', '#########', '....#....', '....#....', '....#....'];
-const SMALL = ['..#..', '.###.', '#####', '.###.', '#####', '..#..', '..#..'];
-const BARE = ['#...#...#', '.#..#..#.', '..#.#.#..', '#..###..#', '.#..#..#.', '..#.#.#..', '...###...', '....#....', '....#....', '....#....', '....#....'];
-const STUMP = ['#####', '.###.', '#####'];
-const BIRD = ['#.....#', '.##.##.', '...#...'];
-const PLANT = ['.##..##..##..', '.##..##..##..', '.............', '.##..##..##..', '.##..##..##..', '.##..##..##..', '.##..##..##..', '#############', '#############', '#.##.##.##.##', '#.##.##.##.##', '#############', '#############'];
-
-const GROUND = 24;
-type Put = [sprite: string[], x: number, y: number];
-const stand = (s: string[], x: number): Put => [s, x, GROUND - s.length];
-
-const SCENES: Record<Sky, Put[]> = {
-  a: [[SUN, 2, 2], [CLOUD, 18, 3], [BIRD, 22, 9], stand(SMALL, 2), stand(SMALL, 9), stand(TREE, 16), stand(TREE, 26)],
-  b: [[DISC, 3, 3], [PUFF, 22, 4], stand(TREE, 17), stand(BARE, 26)],
-  c: [[HALF, 13, 3], stand(BARE, 3), stand(STUMP, 16), stand(STUMP, 28)],
-  d: [[CLOUD, 1, 1], [CLOUD, 18, 3], stand(STUMP, 4), stand(PLANT, 20)],
-  e: [stand(PLANT, 3), stand(PLANT, 20)],
-};
-/** Le fleuve, de l'horizon au bord du cadre : plein, puis bas, puis un filet, puis rien. Un creux : [rangées d'eau, longueur des vagues, vide entre elles]. */
-const RIVER: Record<Sky, [rows: number, wave: number, gap: number]> = { a: [11, 4, 4], b: [7, 3, 6], c: [3, 2, 10], d: [0, 0, 1], e: [0, 0, 1] };
-/** Une fois à sec, le lit du fleuve se fend. */
-const CRACK = ['....#...........#..', '.....##........#...', '.......#......#....', '......#.######.....', '.....#........#....', '...##..........##..', '..#..............#.'];
-const CRACKED: Partial<Record<Sky, [x: number, y: number][]>> = { c: [[9, 28]], d: [[1, 27], [18, 28]], e: [[1, 27], [18, 28]] };
-/** Ce qui tombe : [largeur du pas, hauteur du pas, longueur du trait]. */
-const FALL: Partial<Record<Sky, [number, number, number]>> = { d: [4, 6, 2], e: [5, 5, 1] };
-
-const px = (x: number, y: number) => `M${x} ${y}h1v1h-1z`;
-
-/** Tracé des pixels allumés d'un ciel (exporté pour les tests). */
-export function scene(sky: Sky): string {
-  const on = new Set<number>();
-  for (const [s, x0, y0] of SCENES[sky]) {
-    s.forEach((row, y) => [...row].forEach((c, x) => c === '#' && on.add((y0 + y) * W + x0 + x)));
-  }
-  const [rows, wave, gap] = RIVER[sky];
-  for (let x = 0; x < W; x++) {
-    on.add(GROUND * W + x);
-    for (let r = 0; r < rows; r++) if ((x + r * 5) % (wave + gap) < wave) on.add((GROUND + 1 + r) * W + x);
-  }
-  for (const [x0, y0] of CRACKED[sky] ?? []) {
-    CRACK.forEach((row, y) => [...row].forEach((c, x) => c === '#' && x0 + x < W && on.add((y0 + y) * W + x0 + x)));
-  }
-  return [...on].map((i) => px(i % W, Math.floor(i / W))).join('');
+function target(v: View): Outside | null {
+  const w = v.weather;
+  return w && { sky: 'abcde'.indexOf(w.sky), haze: w.haze, water: w.water, harm: w.harm, night: v.dark ? 1 : 0 };
 }
 
-/** Pluie ou cendres : un motif qui se répète tous les `hauteur du pas`, pour défiler sans couture. */
-function falling(sky: Sky): string {
-  const f = FALL[sky];
-  if (!f) return '';
-  const [dx, dy, len] = f;
-  let d = '';
-  for (let y = -dy; y < GROUND; y += dy) {
-    for (let x = 0; x < W; x += dx) {
-      const y0 = y + ((x / dx) % 2) * Math.floor(dy / 2);
-      for (let k = 0; k < len; k++) d += px(x + 1, y0 + k);
+/** Le paysage s'anime seul tant qu'il est visible. */
+function play(canvas: HTMLCanvasElement, view: () => View): void {
+  const small = document.createElement('canvas');
+  small.width = small.height = SIDE;
+  let now: Outside | null = null;
+  let drawnAt = -1e9;
+  let last = '';
+  const draw = (ms: number): void => {
+    requestAnimationFrame(draw);
+    if (ms - drawnAt < STEP - 2) return;
+    const dt = Math.min(0.2, (ms - drawnAt) / 1000);
+    drawnAt = ms;
+    const v = view();
+    const goal = target(v);
+    if (!goal) now = null;
+    const wide = canvas.clientWidth;
+    // Caché, ou recouvert par le message d'Hélios : rien à dessiner.
+    if (!goal || !wide || (v.menace?.cry ?? 0) > 1) return;
+    const still = !v.options.blink || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!now || still) now = { ...goal };
+    now.sky = goal.sky;
+    for (const k of Object.keys(PACE) as (keyof typeof PACE)[]) {
+      const gap = goal[k] - now[k];
+      now[k] += Math.sign(gap) * Math.min(Math.abs(gap), dt * PACE[k]);
     }
-  }
-  return d;
+    // Un nombre entier de pixels par point, au moins autant que l'écran en a : le dessin reste net à toutes les tailles.
+    const zoom = Math.min(8, Math.max(1, Math.ceil((wide * (window.devicePixelRatio || 1)) / SIDE)));
+    const sig = still ? `${zoom}|${Object.values(now).map((x) => x.toFixed(2))}` : '';
+    if (sig && sig === last) return;
+    const g = canvas.getContext('2d');
+    const dots = small.getContext('2d');
+    if (!g || !dots) return;
+    last = sig;
+    const image = dots.createImageData(SIDE, SIDE);
+    landscape(now, still ? STILL : ms / 1000).forEach((k, i) => image.data.set(INKS[k], i * 4));
+    dots.putImageData(image, 0, 0);
+    if (canvas.width !== SIDE * zoom) canvas.width = canvas.height = SIDE * zoom;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(small, 0, 0, SIDE * zoom, SIDE * zoom);
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
 }
-
-const NS = 'http://www.w3.org/2000/svg';
 
 export function weatherBox(bind: Binder, view: () => View): HTMLElement {
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('aria-hidden', 'true');
-  const land = document.createElementNS(NS, 'path');
-  const fall = document.createElementNS(NS, 'path');
-  fall.setAttribute('class', 'fall');
-  // Un cadre à part, arrêté à l'horizon : rien ne tombe sous la terre.
-  const air = document.createElementNS(NS, 'svg');
-  air.setAttribute('width', String(W));
-  air.setAttribute('height', String(GROUND));
-  air.append(fall);
-  svg.append(land, air);
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
   const temp = h('span', { class: 'weather-temp' });
   const word = h('span', { class: 'weather-word' });
-  const box = h('div', { class: 'weather', role: 'img' });
-  // 22/12 : un écran de contrôle : la vitre dans son boîtier, puis le bandeau de commandes. Sans pieds.
-  const screen = h('div', { class: 'weather-screen' });
-  screen.append(svg);
-  box.append(
+  // Quand Hélios tient la centrale, il prend aussi cet écran.
+  const threat = h('div', { class: 'weather-menace', role: 'alert' }, h('p', {}, t('helios.menace.1')));
+  bind.show(threat, () => (view().menace?.cry ?? 0) > 1);
+  const screen = h('div', { class: 'weather-screen land-screen' });
+  screen.append(canvas, temp, threat);
+  const box = h('div', { class: 'weather', role: 'img' },
     h('div', { class: 'weather-case' }, screen,
-      h('div', { class: 'weather-text' }, temp, word, h('span', { class: 'weather-vent' }), h('span', { class: 'weather-knob' }), h('span', { class: 'weather-knob turned' }))));
+      h('div', { class: 'weather-text' }, word, h('span', { class: 'weather-vent' }))));
   let last = '';
   bind.each(() => {
     const w = view().weather;
@@ -109,15 +84,11 @@ export function weatherBox(bind: Binder, view: () => View): HTMLElement {
     const sig = w.sky + w.temp;
     if (sig === last) return;
     last = sig;
-    if (box.dataset.sky !== w.sky) {
-      box.dataset.sky = w.sky;
-      land.setAttribute('d', scene(w.sky));
-      fall.setAttribute('d', falling(w.sky));
-    }
     temp.textContent = t('ui.meteo.temp', { n: w.temp });
     word.textContent = t(`ui.meteo.${w.sky}`);
     box.setAttribute('aria-label', `${t('ui.meteo.titre')} : ${word.textContent}, ${temp.textContent}`);
   });
   bind.show(box, () => view().weather !== null);
+  play(canvas, view);
   return box;
 }

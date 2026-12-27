@@ -7,7 +7,8 @@ import type { GameState, RO } from '../core/state';
 import { B } from '../data/balance';
 import { CHIEFS, byHuman } from './chiefs';
 import { headcount } from './writers';
-import { pfPrice } from './verbatim';
+import { cutting } from './crisis';
+import { rent } from './verbatim';
 import { paperCost, potential } from './market';
 
 const has = (s: RO, id: string) => (s.tech.owned[id] ?? 0) > 0;
@@ -20,7 +21,7 @@ export function writerWage(s: RO): number {
 
 /** Masse salariale par seconde. */
 export function payroll(s: RO): number {
-  let p = headcount(s) * writerWage(s);
+  let p = headcount(s) * writerWage(s) + (s.money.fixed.crew ?? 0);
   if (s.staff.elias) p += B.staffWage.elias;
   // 22/12 : une IA à la place d'un·e chef·fe ne touche pas de salaire.
   for (const k of CHIEFS) if (byHuman(s, k)) p += B.staffWage[k];
@@ -32,24 +33,34 @@ function later(id: string): number {
   const C = B.charge;
   if (id === 'M05') return C.rotary;
   if (id === 'AS04' || id === 'AS19' || id === 'ASX') return C.model;
+  if (id === 'IN06') return C.reactor;
   return id in B.energy.mw ? C.power : 0;
 }
 
 /** À qui va la charge : les machines qui pensent et leur courant, ou les gens (ouvriers, vendeurs, libraires). */
-export const forAI = (id: string): boolean => /^(AS|AGENT|IN0|MDC|IE09|PLAT|R_)/.test(id);
+export const forAI = (id: string): boolean => /^(AS|AGENT|IN0|MDC|IE09|PLAT|R_|M21)/.test(id);
 
 /**
  * Un achat vient d'être fait : ce qu'il ajoute aux charges, pour toujours. `before` : le potentiel de recettes juste avant
  * (market.potential). Un achat qui rapporte plus coûte plus à entretenir.
  */
 export function engage(s: GameState, id: string, before: number): void {
-  const now = before > 0 ? potential(s) / before - 1 : 0;
-  s.money.fixed[forAI(id) ? 'ia' : 'h'] += B.charge.share * Math.min(B.charge.most, Math.max(now, later(id))) * s.money.scale;
+  const more = burden(s, id, before);
+  if (id === 'M04' && has(s, 'AS03')) s.money.fixed.crew = (s.money.fixed.crew ?? 0) + more;
+  else s.money.fixed[forAI(id) ? 'ia' : 'h'] += more;
+}
+
+/** La charge qu'ajoute un achat, en €/s, d'après la maison d'après l'achat. Les salaires pèsent plus que les machines (27/12). */
+export function burden(after: RO, id: string, before: number): number {
+  const now = before > 0 ? potential(after) / before - 1 : 0;
+  const share = id === 'M04' && has(after, 'AS03') ? B.crew.share : B.charge.share;
+  return share * Math.min(B.charge.most, Math.max(now, later(id))) * after.money.scale;
 }
 
 /** Charges fixes par seconde, ventes ou pas. */
 export function charges(s: RO): { h: number; ia: number; paper: number } {
-  return { h: payroll(s) + s.money.fixed.h, ia: s.money.fixed.ia + s.verbatim.rented * pfPrice(s), paper: s.market.salesRate * paperCost(s) };
+  const k = cutting(s) ? B.crisis.charge : 1;
+  return { h: payroll(s) + s.money.fixed.h * k, ia: s.money.fixed.ia * k + rent(s), paper: s.market.salesRate * paperCost(s) };
 }
 
 export function chargesTotal(s: RO): number {
@@ -62,14 +73,17 @@ export function inRed(s: RO): boolean {
   return s.money.eur < 0;
 }
 
+/** Les recettes sans l'élan des clics (27/12). */
+const steady = (s: RO): number => s.market.steadyRate ?? s.market.revenueRate;
+
 /** Le train de la maison : ses recettes, sans tenir compte d'une crise. Les prix qui les suivent s'y règlent. */
 export function pace(s: RO): number {
-  return Math.max(s.market.revenueRate, s.money.scale);
+  return Math.max(steady(s), s.money.scale);
 }
 
-/** Vendre l'entreprise : la partie s'arrête là, l'écran de démarrage revient. */
+/** Vendre l'entreprise : la partie s'arrête là, l'écran de démarrage revient. À tout moment, par Échap, sauf pendant une fin. */
 export function sellHouse(s: GameState): boolean {
-  if (!inRed(s)) return false;
+  if (s.escape.open >= 0 && !s.ending.welcomed) return false;
   s.meta.sold = true;
   return true;
 }
@@ -83,7 +97,7 @@ export const moneySystem: System = (s, ctx) => {
     if (!has(s, 'IE01')) income -= ctx.flows.revenue * B.writer.royalties;
   }
   // Le niveau de vie de la maison : le meilleur de ses recettes, sans les à-coups. Il ne redescend jamais.
-  if (s.market.revenueRate > m.scale) m.scale += (s.market.revenueRate - m.scale) * Math.min(1, ctx.dt / B.charge.rise);
+  if (steady(s) > m.scale) m.scale += (steady(s) - m.scale) * Math.min(1, ctx.dt / B.charge.rise);
   const red = inRed(s);
   m.eur += income - chargesTotal(s) * ctx.dt;
   const T = B.trust;

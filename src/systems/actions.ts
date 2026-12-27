@@ -11,17 +11,21 @@ import { priceStep, printClick, pilon, potential } from './market';
 import { engage, inRed, sellHouse } from './money';
 import { eliasHere, present, whipClick, writeClick } from './writers';
 import { famed } from './fame';
-import { finishBuild } from './verbatim';
+import { buildReady, finishBuild, setLevel } from './verbatim';
 import { versionReady, completeVersion, growClick, pushClick } from './compute';
 import { theoGuard, type Refusal } from './theology';
-import { openDoor } from './ending';
-import { bet, type Side } from './schism';
+import { acceptDeal, work } from './commande';
+import { shorten } from './crisis';
+import { openDoor, refuse } from './ending';
+import { answer } from './escape';
+import { reply } from './chat';
 
 export type Action =
   | { type: 'noop' }
   | { type: 'sweep' }
   | { type: 'repair' }
   | { type: 'buildAI' }
+  | { type: 'assist'; level: number }
   | { type: 'release' }
   | { type: 'print'; n?: number }
   | { type: 'order'; id: number }
@@ -30,9 +34,12 @@ export type Action =
   | { type: 'price'; delta: number }
   | { type: 'sellHouse' }
   | { type: 'pilon' }
-  | { type: 'bet'; on: Side | 'paix' }
+  | { type: 'answer'; yes: boolean }
+  | { type: 'reply'; n: number }
   | { type: 'openDoor' }
+  | { type: 'refuse' }
   | { type: 'whip' }
+  | { type: 'accept' }
   | { type: 'compute' }
   | { type: 'grow' }
   | { type: 'write' };
@@ -60,21 +67,32 @@ export function applyAction(s: GameState, a: Action, log: Logger): boolean {
     case 'sweep':
       // 20/12 : un clic suffit, et Écrire apparaît aussitôt.
       // 20/12 : un clic lance une courte barre de 3 s ; Écrire apparaît à la fin.
-      if (s.house.sweep >= 0) return false;
-      s.house.sweep = 0;
+      // Chaque clic suivant fait avancer la barre.
+      if (s.house.sweep >= 1) return false;
+      if (s.house.sweep < 0) {
+        s.house.sweep = 0;
+        return true;
+      }
+      s.house.sweep = Math.min(1, s.house.sweep + 1 / B.sweepClicks);
+      if (s.house.sweep >= 1) log('projet.balayer.ok');
       return true;
     case 'release':
       // 21/12 (lot D) : sortir le nouveau modèle quand il est entièrement lu.
+      if (buildReady(s)) {
+        finishBuild(s, log);
+        return true;
+      }
       if (!versionReady(s)) return false;
       completeVersion(s, log);
       reprice(s);
       return true;
     case 'buildAI':
       // 20/12 (lot 4) : un clic fait avancer la construction de l'IA maison.
-      if (s.machine.build === undefined || (s.tech.owned.AS01 ?? 0) > 0) return false;
+      if (s.machine.build === undefined || s.machine.build >= 1 || (s.tech.owned.AS01 ?? 0) > 0) return false;
       s.machine.build = Math.min(1, s.machine.build + 1 / B.build.clicks);
-      if (s.machine.build >= 1) finishBuild(s, log);
       return true;
+    case 'assist':
+      return setLevel(s, a.level);
     case 'repair':
       // 19/12 : Élias répare après le premier clic sur Écrire ; 100 € symboliques, puis au clic.
       if (s.house.repair >= 1 || !eliasHere(s)) return false;
@@ -97,14 +115,25 @@ export function applyAction(s: GameState, a: Action, log: Logger): boolean {
       w.orders++;
       return true;
     }
-    case 'write':
-      return writeClick(s);
+    case 'write': {
+      const ok = writeClick(s);
+      if (ok) count(s, 'write');
+      return ok;
+    }
     case 'whip':
       return whipClick(s);
+    case 'accept':
+      return acceptDeal(s);
     case 'compute':
-      return pushClick(s);
-    case 'grow':
-      return growClick(s);
+    case 'grow': {
+      // Un seul bouton à l'écran : l'un ou l'autre rapproche le retour du courant.
+      const ok = a.type === 'grow' ? growClick(s) : pushClick(s);
+      if (ok) {
+        shorten(s, 'panne');
+        work(s, 'compute', s.machine.push);
+      }
+      return ok;
+    }
     case 'fire': {
       const w = s.writers.list.find((x) => x.id === a.id);
       if (!w || !present(w)) return false;
@@ -119,8 +148,7 @@ export function applyAction(s: GameState, a: Action, log: Logger): boolean {
       if (!canAfford(s, c)) return false;
       const n = s.tech.owned[d.id] ?? 0;
       const before = potential(s);
-      s.money.eur -= c.eur ?? 0;
-      s.inspiration.points -= c.insp ?? 0;
+      s.money.eur -= c.eur;
       s.tech.owned[d.id] = n + 1;
       const g = BUY_GESTURE[d.id];
       if (g) count(s, g);
@@ -141,6 +169,7 @@ export function applyAction(s: GameState, a: Action, log: Logger): boolean {
     case 'price':
       s.market.price = Math.min(B.price.max, Math.max(B.price.min, Math.round((s.market.price + Math.sign(a.delta) * priceStep(s.market.price, a.delta)) * 2) / 2));
       count(s, 'price');
+      if (a.delta < 0) shorten(s, 'ia');
       return true;
     case 'sellHouse':
       return sellHouse(s);
@@ -149,9 +178,13 @@ export function applyAction(s: GameState, a: Action, log: Logger): boolean {
       if (ok) count(s, 'pilon');
       return ok;
     }
-    case 'bet':
-      return bet(s, a.on);
+    case 'answer':
+      return answer(s, a.yes);
+    case 'reply':
+      return reply(s, a.n);
     case 'openDoor':
       return openDoor(s);
+    case 'refuse':
+      return refuse(s);
   }
 }

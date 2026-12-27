@@ -6,6 +6,8 @@ import type { RO, GameState } from '../core/state';
 import { TECHS, TECH_BY_ID, available, canAfford, maxOf, setFloor, type Cost } from './registry';
 
 export const MAX_OFFER = 5;
+/** Hélios rentrée, le générique prend le bas de la colonne (27/12). */
+const AFTER_OFFER = 3;
 /** Un achat facultatif laisse sa place s'il est payable et ignoré, ou trop longtemps hors de portée (secondes de jeu). */
 const IGNORED = 120;
 const STALE = 480;
@@ -14,14 +16,14 @@ const REST = 600;
 
 /** Achetés plusieurs fois, mais chacun est une étape : les canaux de vente. */
 const STEPS = new Set(['M10']);
-/** Le prochain modèle se crée dans la salle des serveurs, pas dans la liste. */
-const ELSEWHERE = new Set(['ASX']);
+/** Le prochain modèle et la deuxième salle (27/12) se trouvent dans la salle des serveurs, pas dans la liste. */
+const ELSEWHERE = new Set(['ASX', 'M21']);
 /** Uniques, mais facultatifs et moraux : ils ne font pas avancer le jeu. */
-export const CHOICES = new Set(['IE15']);
+export const CHOICES = new Set(['IE15', 'M20']);
 /** Chemin principal : ces achats en ouvrent d'autres et passent avant le reste. */
 export const PATH = new Set([
-  'M03', 'M05', 'M06', 'M07', 'M08', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15', 'M16', 'M17', 'M18',
-  'IE01', 'IE02', 'IE03', 'IE04', 'IE13', 'IAM', 'AS03', 'MDC', 'AS04', 'AS10', 'PLAT', 'R_marketing',
+  'M03', 'PR1', 'PR2', 'PR3', 'EC1', 'VM1', 'M05', 'M06', 'M07', 'M08', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15', 'M16', 'M17', 'M18', 'M19',
+  'IE01', 'IE02', 'IE03', 'IE04', 'IE13', 'IAM', 'AS03', 'MDC', 'AS04', 'PLAT', 'R_marketing',
   'LV1', 'LV2', 'LV3', 'LV4', 'LV5', 'LV6',
 ]);
 
@@ -31,9 +33,7 @@ export function isUpgrade(id: string): boolean {
   return !!d && maxOf(d) === 1 && !CHOICES.has(id) && !ELSEWHERE.has(id);
 }
 
-/** Prix comparable entre monnaies, pour ranger seulement : ordre de grandeur de ce que vaut un point. */
-const EUR_PER = { insp: 15 };
-export const priceRank = (c: Cost) => (c.eur ?? 0) + (c.insp ?? 0) * EUR_PER.insp;
+export const priceRank = (c: Cost) => c.eur;
 
 /** Une place de la liste : depuis quand elle est prise, et depuis quand l'achat est payable (-1 : pas encore). */
 export interface Offer { id: string; since: number; ready: number }
@@ -46,6 +46,8 @@ export function nextOffer(s: RO): Offer[] {
   const list: Offer[] = (s.tech.offer ?? [])
     .filter((o) => ids.has(o.id))
     .map((o) => ({ id: o.id, since: o.since, ready: !canAfford(s, TECH_BY_ID[o.id].cost(s)) ? -1 : o.ready >= 0 ? o.ready : now }));
+  const room = s.ending.welcomed ? AFTER_OFFER : MAX_OFFER;
+  list.splice(room);
   const shown = new Set(list.map((o) => o.id));
   const left = s.tech.offerLeft ?? {};
   const waiting = open
@@ -53,7 +55,7 @@ export function nextOffer(s: RO): Offer[] {
     .sort((a, b) =>
       Number(PATH.has(b.id)) - Number(PATH.has(a.id)) || (left[a.id] ?? -1) - (left[b.id] ?? -1) || priceRank(a.cost(s)) - priceRank(b.cost(s)));
   for (const d of waiting) {
-    if (list.length >= MAX_OFFER) {
+    if (list.length >= room) {
       const path = PATH.has(d.id);
       if (!path && now - (left[d.id] ?? -1e9) < REST) continue;
       const tired = (o: Offer) => (o.ready >= 0 && now - o.ready >= IGNORED) || now - o.since >= STALE;

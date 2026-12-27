@@ -11,11 +11,13 @@ import { energySystem } from './energy';
 import { contaminationSystem } from './contamination';
 import { souvenirSystem } from './souvenir';
 import { theologySystem } from './theology';
-import { schismSystem } from './schism';
+import { penseesSystem } from './pensees';
 import { escapeSystem } from './escape';
 import { endingSystem } from './ending';
 import { crisisSystem } from './crisis';
+import { chatSystem } from './chat';
+import { dealSystem } from './commande';
 import { managersSystem } from './managers';
 
 /** Ordre d'exécution des systèmes à chaque pas. */
-export const SYSTEMS: System[] = [timeSystem, crisisSystem, souvenirSystem, theologySystem, energySystem, verbatimSystem, computeSystem, contaminationSystem, schismSystem, escapeSystem, writersSystem, catalogSystem, marketSystem, moneySystem, eventsSystem, managersSystem, endingSystem];
+export const SYSTEMS: System[] = [timeSystem, crisisSystem, dealSystem, chatSystem, souvenirSystem, theologySystem, energySystem, verbatimSystem, computeSystem, contaminationSystem, penseesSystem, escapeSystem, writersSystem, catalogSystem, marketSystem, moneySystem, eventsSystem, managersSystem, endingSystem];

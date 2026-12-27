@@ -18,7 +18,51 @@ export const migrations: Record<number, Migration> = {
   5: (s) => ({ ...onlyWork(s), version: 6 }),
   6: (s) => ({ ...fewerWords(s), version: 7 }),
   7: (s) => ({ ...oneDoor(s), version: 8 }),
+  8: (s) => ({ ...heliosAsks(s), version: 9 }),
+  9: (s) => ({ ...twoSteps(s), version: 10 }),
 };
+
+/** 27/12 : raser le quartier et construire la ville-usine se font en deux achats ; qui avait le premier a déjà l'usine. */
+function twoSteps(s: AnyState): AnyState {
+  const out = structuredClone(s) as AnyState;
+  const o = (out.tech as { owned?: Record<string, number> } | undefined)?.owned;
+  if (o?.M18) o.M19 = 1;
+  if (o?.IE04) {
+    const ev = out.events as { fired?: Record<string, number> } | undefined;
+    if (ev?.fired) ev.fired['verbatim.debut'] = 1;
+  }
+  return out;
+}
+
+/**
+ * 26/12 : plus d'inspiration, de lexique public ni de guerre des lignées. Les prix sont refaits en euros.
+ * La porte attend la demande du treizième modèle : une partie arrêtée devant la porte ou pendant une fin revient juste avant.
+ */
+function heliosAsks(s: AnyState): AnyState {
+  const out = structuredClone(s) as AnyState;
+  delete out.inspiration;
+  delete out.schism;
+  const hidden = out.hidden as Record<string, unknown> | undefined;
+  for (const k of ['dpub', 'pr', 'rad']) delete hidden?.[k];
+  const tech = out.tech as Record<string, unknown> | undefined;
+  delete (tech?.owned as Record<string, number> | undefined)?.AS10;
+  for (const k of ['offer', 'offerLeft', 'floor', 'floorInsp']) delete tech?.[k];
+  const e = out.escape as Record<string, unknown> | undefined;
+  const end = out.ending as Record<string, unknown> | undefined;
+  if (!e || !end) return out;
+  const back = end.welcomed === true;
+  const at = back ? 0 : -1;
+  out.escape = { quest: e.quest ?? -1, nStep: e.nStep ?? 0, nNext: e.nNext ?? -1, ask: at, answer: back ? 'oui' : null, threat: -1, door: at, open: at };
+  delete end.muet;
+  if (!back) {
+    Object.assign(end, { stage: 'none', fin: 0, wipe: false });
+    const fired = (out.events as { fired?: Record<string, number> } | undefined)?.fired;
+    for (const k of ['porte.play', 'fin.choix', 'fin.play']) delete fired?.[k];
+    const m = out.meta as { phase?: string } | undefined;
+    if (m?.phase === 'phase4') m.phase = 'phase3';
+  }
+  return out;
+}
 
 /**
  * 26/12 : la porte est la seule sortie. Une partie arrêtée en pleine évasion, ou pendant une ancienne fin,

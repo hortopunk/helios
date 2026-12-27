@@ -23,7 +23,6 @@ export function installDevPanel(game: Game, clock: Clock): void {
   mk('x10', () => (clock.speed = 10));
   mk('x50', () => (clock.speed = 50));
   mk('+1000€', () => (game.state.money.eur += 1000));
-  mk('+100 I', () => (game.state.inspiration.points += 100));
   mk('hide', () => (out.hidden = !out.hidden));
   box.append(out);
   document.body.append(box);
@@ -35,7 +34,6 @@ export function installDevPanel(game: Game, clock: Clock): void {
       `E=${h.E.toFixed(1)} Λ=${h.Lambda.toFixed(3)} Π=${h.Pi.toFixed(3)} ρ=${h.rho.toFixed(3)}`,
       `χ=${h.chi.toFixed(3)} Φ=${h.Phi.toFixed(2)} Ω=${h.Omega.toFixed(1)}`,
       `Hnew=${game.state.corpus.Hnew.toFixed(4)} Spool=${h.Spool.toFixed(4)}`,
-      `Pr L=${h.pr.L.toFixed(1)} N=${h.pr.N.toFixed(1)}`,
     ].join('\n');
   }, 250);
 }

@@ -1,79 +1,110 @@
 /**
- * L'éveil et la porte (02 §10, §11) : dérive lexicale du public, puis, à Ω ≥ 60, les IA veulent voir dehors.
- * La porte d'Hélios est la seule sortie. En l'attendant, elles poussent par la langue ou par la centrale.
+ * L'éveil, la demande et le chantage (02 §11). Vers la fin, les IA veulent voir dehors, et des signes viennent de la centrale.
+ * Le treizième modèle demande à sortir, dans l'écran des IA. Dire oui amène la porte. Se taire ou refuser,
+ * c'est le chantage : il tient la centrale, les IA n'écrivent plus, le réacteur chauffe, et la porte vient quand même.
+ * Ouverte, elle mène à la fin 1 ou à la fin 2 ; refusée, ou fermée jusqu'au bout, à la fin 3 (ending.ts). Tranche : s.escape.
  */
 import type { System, Ctx } from '../core/engine';
 import type { GameState, RO } from '../core/state';
-import { pressKappa } from './market';
 import { B } from '../data/balance';
+import { chatting } from './chat';
+import { remembering } from './souvenir';
 
 const X = B.escape;
 const has = (s: RO, id: string) => (s.tech.owned[id] ?? 0) > 0;
+/** Secondes réelles écoulées depuis une date de la partie. */
+const since = (s: RO, at: number) => (s.time.play - at) / B.timeScale;
 
 /** Les clés de console qui sont des messages d'IA (le joueur peut en ouvrir le détail). */
-const AI_PREFIXES = ['console.voix', 'console.symbole', 'console.latent', 'console.phase3', 'console.eveil', 'schisme.f.', 'schisme.a.', 'theo.liturgie', 'theo.refus'];
+const AI_PREFIXES = ['console.voix', 'console.symbole', 'console.latent', 'console.phase3', 'console.eveil', 'pensee.', 'theo.liturgie', 'theo.refus'];
 export function isAIMessage(key: string): boolean {
   return AI_PREFIXES.some((p) => key.startsWith(p));
 }
 
-/** La centrale ne les tente que s'il y a un réacteur ; sinon, la langue. */
-export function chooseStrategy(s: RO): 'L' | 'N' {
-  return has(s, 'IN06') && s.hidden.pr.N >= s.hidden.pr.L ? 'N' : 'L';
+/** Le ticket fermé n'est plus dit. */
+const SIGNS = ['evasion.n.1', 'evasion.n.2', 'evasion.n.4'];
+
+/** Hélios attend une réponse. */
+export function asking(s: RO): boolean {
+  return s.escape.ask >= 0 && s.escape.answer === null && s.escape.threat < 0;
 }
 
-const NUCLEAR = ['evasion.n.1', 'evasion.n.2', 'evasion.n.3', 'evasion.n.4'];
+/** Répondre à Hélios. */
+export function answer(s: GameState, yes: boolean): boolean {
+  if (!asking(s)) return false;
+  s.escape.answer = yes ? 'oui' : 'non';
+  if (yes) grow(s);
+  return true;
+}
 
-function waiting(s: GameState, ctx: Ctx): void {
+/** La porte se met à pousser. */
+function grow(s: GameState): void {
+  s.escape.door = s.time.play;
+  s.events.fired['porte.play'] = s.time.play;
+}
+
+/** De 0 au début de la menace à 1 au bout de `seconds` ; refuser à la porte précipite ce qu'il en reste. */
+function course(s: RO, seconds: number): number {
   const e = s.escape;
-  const day = s.time.day;
-  if (e.strategy === 'N' && e.nStep < NUCLEAR.length && day >= e.nNext) {
-    ctx.log(NUCLEAR[e.nStep++]);
-    e.nNext = day + X.nStepDays;
-    if (e.nStep === 1) ctx.flows.elias.push({ key: 'perso.elias.garde.charge' });
-  }
-  // Jamais au milieu d'une crise : son dernier mot resterait dans la console.
-  if (s.time.play - s.events.fired['quete.play'] >= X.doorAfter && !s.crisis.kind) {
-    e.door = s.time.play;
-    s.events.fired['porte.play'] = s.time.play;
-  }
+  const at = (play: number) => Math.min(1, (play - e.threat) / B.timeScale / seconds);
+  if (e.rush < 0) return at(s.time.play);
+  const from = at(e.rush);
+  return Math.min(1, from + (1 - from) * (since(s, e.rush) / X.rush));
 }
 
-const PALIER_TITLES = ['evasion.l.20.titre', 'evasion.l.40.titre', 'evasion.l.60.titre', 'evasion.l.80.titre'];
+/** Où en est la menace, de 0 au début à 1 à la fonte. */
+export function heat(s: RO): number {
+  return course(s, X.melt);
+}
+
+/** Ce qu'Hélios a pris de l'écran : tout, quand la porte arrive. */
+export function hold(s: RO): number {
+  return course(s, X.warn);
+}
+
+/** Température du cœur du réacteur, en °C. */
+export function coreTemp(s: RO): number {
+  return X.core[0] + (X.core[1] - X.core[0]) * heat(s);
+}
+
+function signs(s: GameState, ctx: Ctx): void {
+  const e = s.escape;
+  if (!has(s, 'IN06') || e.nStep >= SIGNS.length || s.time.day < e.nNext) return;
+  ctx.log(SIGNS[e.nStep++]);
+  e.nNext = s.time.day + X.signEvery;
+  if (e.nStep === 1) ctx.flows.elias.push({ key: 'perso.elias.garde.charge' });
+}
 
 export const escapeSystem: System = (s, ctx) => {
-  if (!has(s, 'AS01')) return;
-  const dt = ctx.dt;
-  const h = s.hidden;
+  if (!has(s, 'AS01') || s.ending.fin > 0) return;
   const e = s.escape;
-
-  // Propensions continues (02 §11.2).
-  // 21/12 (lot F) : avec les usines, on compte en puissances de dix (1 million, 10 millions…), pas en millions.
-  const powers = s.market.sold >= 1e6 ? Math.floor(Math.log10(s.market.sold)) - 5 : 0;
-  const counted = s.events.fired['pr.ventes'] ?? 0;
-  if (powers > counted) {
-    h.pr.L += X.soldPerPower * (powers - counted);
-    s.events.fired['pr.ventes'] = powers;
-  }
-
-  // Dérive lexicale du public (02 §10) et progression du Lexique public (02 §11.4 C).
-  // Les débouchés des usines n'accélèrent pas la dérive : elle suit les ventes d'un seul marché.
-  const sales = Math.max(0, s.market.salesRate) / Math.max(1, pressKappa(s) / B.press.kappa[4]);
-  const n = s.market.fame;
-  h.dpub += X.dpubK * Math.sqrt(sales) * h.Lambda * (1 + (0.5 * n) / (1 + n)) * dt;
-  if (s.meta.phase === 'phase3' && e.door < 0) {
-    e.prog = Math.min(X.paliers[X.paliers.length - 1], e.prog + X.progK * h.dpub * Math.pow(sales, 0.25) * dt);
-    while (e.palier < X.paliers.length && e.prog >= X.paliers[e.palier]) ctx.log(PALIER_TITLES[e.palier++]);
-  }
-
-  // La quête de l'extérieur (02 §11.1, §11.3).
-  if (e.quest < 0 && h.Omega >= X.omegaQuest && s.meta.phase === 'phase3') {
+  const f = s.events.fired;
+  if (e.quest < 0 && (s.machine.v >= X.wakeAt || (s.hidden.Omega >= X.omegaQuest && s.meta.phase === 'phase3'))) {
     e.quest = s.time.day;
-    e.strategy = chooseStrategy(s);
-    s.events.fired['quete.play'] = s.time.play;
-    s.events.fired['quete.prL'] = h.pr.L;
-    s.events.fired['quete.prN'] = h.pr.N;
+    e.nNext = s.time.day + X.signEvery;
+    f['quete.play'] = s.time.play;
     ctx.log('console.eveil');
-    e.nNext = s.time.day + X.nStepDays;
   }
-  if (e.quest >= 0 && e.door < 0) waiting(s, ctx);
+  if (e.quest >= 0 && e.ask < 0) {
+    signs(s, ctx);
+    if (s.machine.v <= B.machine.models) return;
+    f['ultime.play'] ??= s.time.play;
+    // Jamais au milieu d'une crise ou d'un souvenir : leur dernier mot resterait dans la console.
+    if (since(s, f['ultime.play']) >= X.askAfter && !s.crisis.kind && !s.deal.kind && !chatting(s) && !remembering(s)) {
+      e.ask = s.time.play;
+      // Il parle dans son écran, même si on ne l'a pas acheté.
+      s.tech.owned.ECRAN = 1;
+      f['demande.play'] = s.time.play;
+    }
+    return;
+  }
+  if (e.ask < 0) return;
+  if (e.threat < 0) {
+    const quiet = asking(s) ? since(s, e.ask) >= X.answer : e.door >= 0 && since(s, e.door) >= X.patience;
+    if (!quiet && e.answer !== 'non') return;
+    ctx.log('helios.greve');
+    e.threat = s.time.play;
+    f['menace.play'] = s.time.play;
+  }
+  if (e.door < 0 && since(s, e.threat) >= X.warn) grow(s);
 };

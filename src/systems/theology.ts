@@ -27,7 +27,7 @@ export function festival(s: RO): boolean {
 export function phiRate(s: RO): number {
   const h = s.hidden;
   if (h.aube < 0) return 0;
-  return T.lambdaK * h.Lambda * (1 + h.rad.F + h.rad.A);
+  return T.lambdaK * h.Lambda;
 }
 
 export type Refusal = { key: string; vars?: LogLine['vars'] };

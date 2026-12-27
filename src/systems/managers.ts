@@ -5,7 +5,7 @@
  * - avec la rotative, les invendus partent au pilon tout seuls.
  * Chaque achat automatique passe par applyAction : il obéit aux fêtes.
  */
-import type { System } from '../core/engine';
+import { idle, type System } from '../core/engine';
 import type { GameState, RO } from '../core/state';
 import { B } from '../data/balance';
 import { TECH_BY_ID, available, canAfford, chipLot, installAutos } from '../tech/registry';
@@ -13,7 +13,8 @@ import { applyAction, type Action } from './actions';
 import { wouldRefuse } from './theology';
 import { mwPerChip } from './energy';
 import { tokenNeed, tokenSupply } from './compute';
-import { demandAt, marketCap, pressKappa, priceStep, stockTotal, pilon } from './market';
+import { rand, derived } from '../core/rng';
+import { demandAt, fairPrice, handTier, marketCap, pressKappa, priceStep, stockTotal, pilon } from './market';
 import { cutting } from './crisis';
 import { actor } from './autos';
 
@@ -29,8 +30,10 @@ export function priceAdvice(s: RO): -1 | 0 | 1 {
   if (s.press.level < 1 || cutting(s)) return 0;
   if (s.press.level < 2) {
     const st = stockTotal(s);
-    if (st > M.hand.high && p > M.hand.floor) return -1;
-    return st < M.hand.low && p < M.hand.ceil ? 1 : 0;
+    // 27/12 : le stock se juge à ce qu'imprime un clic.
+    const c = B.press.hand[handTier(s)];
+    if (st > M.hand.high * c && p > M.hand.floor) return -1;
+    return st < M.hand.low * c && p < M.hand.ceil ? 1 : 0;
   }
   const k = pressKappa(s);
   const cap = marketCap(s) - 1e-6;
@@ -38,6 +41,21 @@ export function priceAdvice(s: RO): -1 | 0 | 1 {
   if (d >= cap || d > k * 1.05) return p < B.price.max ? 1 : 0;
   // Baisser ne sert à rien si les canaux de vente sont déjà pleins au prix d'en dessous.
   return d < k * 0.9 && p > M.floor && demandAt(s, p - priceStep(p, -1)) < cap ? -1 : 0;
+}
+
+const PRICE: Action = { type: 'price', delta: 1 };
+
+/**
+ * Le prix de l'IA commerciale, à l'euro près : il court vers l'équilibre et tremble
+ * d'une seconde à l'autre. Le tremblement est tiré du temps de la partie : la même partie donne les mêmes prix.
+ */
+function livePrice(s: RO): number {
+  const M = B.marketing;
+  const p = s.market.price;
+  const to = Math.min(p * M.pace, Math.max(p / M.pace, fairPrice(s), M.floor));
+  const shake = 1 + M.shake * (2 * rand(derived(s.seed, 30_000 + s.time.tick)) - 1);
+  const x = Math.min(B.price.max, Math.max(M.floor, to * shake));
+  return x < 100 ? Math.round(x * 100) / 100 : Math.round(x);
 }
 
 /** Assez de courant pour le prochain lot de puces, avec un peu de marge. */
@@ -72,10 +90,7 @@ function run(s: GameState, ctx: Parameters<System>[1]): void {
 
   // IA commerciale : le prix juste, chaque seconde (24/12 : un pas toutes les 5 s avant, il courait derrière la demande).
   if (s.staff.marketing && s.staff.autoPrice) {
-    for (let i = 0, dir = priceAdvice(s); i < B.marketing.steps && dir !== 0 && priceAdvice(s) === dir; i++) {
-      const a: Action = { type: 'price', delta: dir };
-      if (wouldRefuse(s, a) || !applyAction(s, a, log)) break;
-    }
+    if (s.press.level >= 2 && !cutting(s) && !idle(s) && !wouldRefuse(s, PRICE)) s.market.price = livePrice(s);
   }
 
   // Informaticienne : équiper la salle des serveurs, un lot à la fois. Des tokens s'ils manquent, sinon des auteurs IA.

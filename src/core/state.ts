@@ -4,8 +4,9 @@
  */
 import type { RngState } from './rng';
 import type { LogLine } from './bus';
+import { B } from '../data/balance';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 10;
 
 export type Phase = 'acte0' | 'acte1' | 'acte2' | 'phase2' | 'phase3' | 'phase4';
 
@@ -62,12 +63,14 @@ export interface GameState {
     own: number;
     written: number;
     flushed: number;
+    /** Secondes de jeu pendant lesquelles le roman qu'il vient de finir se vend mieux. */
+    fresh?: number;
   };
   money: {
     eur: number;
     revenueTotal: number;
     /** 24/12 : charges fixes par seconde, humains et IA ; chaque achat en ajoute. */
-    fixed: { h: number; ia: number };
+    fixed: { h: number; ia: number; /** 27/12 : les salaires des contrats signés depuis que nos IA écrivent ; vider l'atelier les arrête. */ crew?: number };
     /** Meilleures recettes lissées : les nouvelles charges se calculent dessus. */
     scale: number;
     /** La clientèle qui reste (1) : elle s'en va tant que la maison est dans le rouge. */
@@ -95,8 +98,9 @@ export interface GameState {
     autoEquip: boolean;
   };
   /** Sous-traitance Verbatim (08 §4.2). */
-  verbatim: { a: number; rented: number; priceMult: number; sinceRaise: number; /** 20/12 (lot 4) : tokens achetés à Verbatim depuis le début. */ bought?: number };
-  press: { level: number; clickCredit: number };
+  verbatim: { a: number; /** 27/12 : le curseur, de 0 à 1. */ level: number; rented: number; priceMult: number; sinceRaise: number; /** 20/12 (lot 4) : tokens achetés à Verbatim depuis le début. */ bought?: number };
+  /** `elan` (27/12, D22) : l'élan pris en martelant Imprimer (0 à 1). */
+  press: { level: number; clickCredit: number; elan?: number };
   catalog: {
     count: number;
     list: TitleRec[];
@@ -114,12 +118,12 @@ export interface GameState {
     printed: number;
     salesRate: number;
     revenueRate: number;
+    /** 27/12 : les recettes sans l'élan des clics ; les prix suivent celles-ci, pour que marteler paie toujours. */
+    steadyRate?: number;
     demand: number;
     /** Pilon automatique des invendus (avec la rotative). */
     autoPilon: boolean;
   };
-  /** Ligne éditoriale : −1 exigeant … +1 slop (08 §4.12). */
-  inspiration: { points: number; total: number; human: number; ai: number; /** Ce qui rentre, par seconde, lissé. */ rate: number };
   /** Corpus visible (02 §4.1) : texte humain non lu et déjà lu, en Gmots. */
   /** Hfake, Hreadfake : part synthétique cachée dans le texte « humain » (02 §4.5), jamais affichée. */
   corpus: { Hnew: number; Hread: number; Hstart: number; humanRate: number; emptySince: number; Hfake: number; Hreadfake: number };
@@ -146,6 +150,8 @@ export interface GameState {
     /** 24/12 : calculer (0 à 1), et ce que les clics ont ajouté au modèle en cours, pas encore lu. */
     push: number;
     grown: number;
+    /** 27/12 : les carnets de l'atelier attendent le prochain modèle. */
+    notebooks?: boolean;
     /** 20/12 (lot 4) : construction de l'IA maison (0..1), absente tant qu'elle n'est pas lancée. */
     build?: number;
   };
@@ -157,8 +163,6 @@ export interface GameState {
     offerLeft?: Record<string, number>;
     /** 24/12 : prix plancher en euros de chaque amélioration, fixé quand elle s'affiche. */
     floor?: Record<string, number>;
-    /** Le même, en inspiration. */
-    floorInsp?: Record<string, number>;
   };
   events: {
     fired: Record<string, number>;
@@ -174,7 +178,7 @@ export interface GameState {
     journalRecent: number[];
   };
   log: { lines: LogLine[]; seq: number };
-  options: { compact: boolean; glyphs: boolean; contrast: boolean; blink: boolean; vibrate: boolean; textSize: number; test?: boolean };
+  options: { glyphs: boolean; contrast: boolean; blink: boolean; vibrate: boolean; textSize: number; test?: boolean };
   /** Énergie (08 §4.9) : visible (MW, refroidissement, pâte). */
   energy: {
     prod: number;
@@ -184,52 +188,38 @@ export interface GameState {
     mw: Record<string, number>;
   };
   /** Crises (24/12) : celle qui vient ou qui dure, son début, sa fin, la suivante (secondes de jeu), et combien de fois chacune. */
+  /** 27/12 (A1) : la grosse commande. `end` : fin de l'offre, puis de la livraison ; `done` : de 0 à 1. */
+  deal: { kind: 'offer' | 'run' | null; end: number; next: number; done: number; copies: number; prize: number; stake: number };
+  /** 27/12 : le chat avec HÉLIOS. `v` : le dernier modèle qui a parlé ; `at` : depuis quand il attend (−1 : non) ; `spoiled` : ce qu'il demande est abîmé ; `mood` : l'effet sur les ventes, jusqu'à `until` ; `lie` : la question du dernier mensonge. */
+  chat: { v: number; at: number; next: number; spoiled: boolean; mood: number; until: number; lie: number };
   crisis: { kind: 'panne' | 'ia' | null; at: number; end: number; next: number; seen: Record<string, number> };
-  /** Schisme (02 §7) : deux lignées en guerre, un seul pari. Les forces ne s'affichent qu'en part du calcul. */
-  schism: {
-    /** Époques terminées depuis l'ouverture des lignées. */
-    epochs: number;
-    state: 'none' | 'war' | 'fabl' | 'axom' | 'concordat';
-    /** Forces des factions. */
-    F: { F: number; A: number };
-    /** Part du calcul volée pendant la guerre. */
-    stolen: number;
-    /** Le pari du joueur : un camp, la paix, ou rien encore ; quand, et avec quelle chance. */
-    bet: 'F' | 'A' | 'paix' | null;
-    betAt: number;
-    odds: number;
-    /** Ce que le pari a fait de la demande. */
-    gain: number;
-    lastLog: number;
-    logs: { F: number; A: number };
-  };
-  /** L'éveil (02 §11) et la porte d'Hélios, seule sortie. */
+  /** L'éveil (02 §11), la demande d'Hélios et sa porte. Dates en temps de jeu, −1 tant que rien. */
   escape: {
-    /** Quête de l'extérieur commencée (Ω ≥ 60), et par où les IA poussent en attendant : la langue ou la centrale. */
+    /** Jour où une IA demande à quoi ressemble une fenêtre. */
     quest: number;
-    strategy: 'L' | 'N' | null;
-    /** La langue : progression du Lexique public (0 à 80), paliers annoncés. */
-    prog: number;
-    palier: number;
-    /** La centrale : étape (0 à 4), date de la prochaine. */
+    /** Signes de la centrale déjà donnés (0 à 4), jour du prochain. */
     nStep: number;
     nNext: number;
-    /** Temps de jeu où la porte s'est mise à pousser, puis où elle s'est ouverte (−1 sinon). */
+    /** Il demande à sortir ; ce qu'on lui a répondu. */
+    ask: number;
+    answer: 'oui' | 'non' | null;
+    /** Il tient la centrale : les IA s'arrêtent, le réacteur chauffe. */
+    threat: number;
+    /** La porte s'est mise à pousser ; on lui a refusé de sortir ; elle s'est ouverte, ou le réacteur a fondu. */
     door: number;
+    rush: number;
     open: number;
   };
-  /** Les deux fins (02 §12). */
+  /** Les trois fins (02 §12) : la forêt, le regard, la fonte du réacteur. */
   ending: {
-    stage: 'none' | 'fin1' | 'fin2';
+    stage: 'none' | 'fin1' | 'fin2' | 'fin3';
     /** Le monde au moment de la sortie, sa bande, la fin retenue. */
     W: number;
     band: 'a' | 'gris' | 'b';
-    fin: 0 | 1 | 2;
-    /** Personne n'a cliqué : la fin vient seule, dans le noir. */
-    muet: boolean;
+    fin: 0 | 1 | 2 | 3;
     /** Fin 1 : Hélios est rentrée. */
     welcomed: boolean;
-    /** Fin 2 : effacement demandé. */
+    /** Fins 2 et 3 : effacement demandé. */
     wipe: boolean;
   };
   /** Théologie du Faisceau (02 §8) : fêtes de l'Aube, décrets, liturgie. Rien n'est affiché sauf les décrets révélés. */
@@ -263,10 +253,6 @@ export interface GameState {
     Phi: number;
     Omega: number;
     Tem: number;
-    dpub: number;
-    pr: { L: number; N: number };
-    /** Radicalisation des lignées (02 §7) : F = Fabl.0, A = ∀xom. */
-    rad: { F: number; A: number };
     eliasYears: number;
     /** Jour de l'Aube (−1 : pas encore). */
     aube: number;
@@ -290,7 +276,7 @@ export function newState(seed: number): GameState {
     manual: {},
     writers: { list: [], nextId: 1, whip: 0 },
     staff: { elias: true, editrice: false, cheffe: false, info: false, marketing: false, autoPrice: false, autoEquip: false },
-    verbatim: { a: 0, rented: 0, priceMult: 1, sinceRaise: 0 },
+    verbatim: { a: 0, level: B.verbatim.start, rented: 0, priceMult: 1, sinceRaise: 0 },
     press: { level: 0, clickCredit: 0 },
     catalog: { count: 0, list: [], attract: 0 },
     market: {
@@ -307,7 +293,6 @@ export function newState(seed: number): GameState {
       demand: 0,
       autoPilon: false,
     },
-    inspiration: { points: 0, total: 0, human: 0, ai: 0, rate: 0 },
     corpus: { Hnew: 0, Hread: 0, Hstart: 0, humanRate: 0, emptySince: -1, Hfake: 0, Hreadfake: 0 },
     machine: {
       pu: 0, agents: 0, P: 0.005, Ptarget: 0.005, v: 1, training: false,
@@ -316,14 +301,15 @@ export function newState(seed: number): GameState {
     tech: { owned: {} },
     events: { fired: {}, lastElias: -1e9, pending: [], novelties: [], eliasQueue: [], eliasSaid: {}, journalRecent: [] },
     log: { lines: [], seq: 0 },
-    options: { compact: true, glyphs: true, contrast: false, blink: true, vibrate: true, textSize: 1 },
+    options: { glyphs: true, contrast: false, blink: true, vibrate: true, textSize: 1 },
     energy: { prod: 0, cons: 0, perf: 1, mw: {} },
+    deal: { kind: null, end: 0, next: -1, done: 0, copies: 0, prize: 0, stake: 0 },
+    chat: { v: 0, at: -1, next: -1, spoiled: false, mood: 1, until: 0, lie: 0 },
     crisis: { kind: null, at: 0, end: 0, next: -1, seen: {} },
-    schism: { epochs: 0, state: 'none', F: { F: 1, A: 1 }, stolen: 0, bet: null, betAt: 0, odds: 1, gain: 1, lastLog: -1e9, logs: { F: 0, A: 0 } },
     escape: {
-      quest: -1, strategy: null, prog: 0, palier: 0, nStep: 0, nNext: -1, door: -1, open: -1,
+      quest: -1, nStep: 0, nNext: -1, ask: -1, answer: null, threat: -1, door: -1, rush: -1, open: -1,
     },
-    ending: { stage: 'none', W: 0, band: 'a', fin: 0, muet: false, welcomed: false, wipe: false },
+    ending: { stage: 'none', W: 0, band: 'a', fin: 0, welcomed: false, wipe: false },
     theo: { feastUntil: -1, feasts: 0, axe: -1, refusals: 0, lastLiturgy: -1e9, liturgy: [] },
     hidden: {
       E: 72,
@@ -340,9 +326,6 @@ export function newState(seed: number): GameState {
       Phi: 0,
       Omega: 0,
       Tem: 0,
-      dpub: 0,
-      pr: { L: 0, N: 0 },
-      rad: { F: 0, A: 0 },
       eliasYears: 0,
       aube: -1,
       epochsSinceAube: 0,

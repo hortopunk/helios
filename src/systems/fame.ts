@@ -32,6 +32,7 @@ export function fameGain(s: RO): number {
 
 /** Un achat vient d'être fait : il fait connaître la maison, ou l'abîme. */
 export function famed(s: GameState, id: string): void {
-  const d = id.startsWith('R_') ? -1 : (B.fame.gain[id] ?? 0);
+  // 27/12 : à l'imprimerie, HÉLIOS ne remplace personne ; la maison n'y perd rien.
+  const d = id.startsWith('R_') && id !== 'R_presse' ? -1 : (B.fame.gain[id] ?? 0);
   if (d) s.market.fame = Math.max(0, Math.min(Math.max(fameCap(s), s.market.fame), s.market.fame + d));
 }

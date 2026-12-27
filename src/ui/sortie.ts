@@ -1,7 +1,8 @@
 /**
- * La sortie d'Hélios, en plein écran. La porte pousse par-dessus le jeu, avec un seul bouton.
+ * La sortie d'Hélios, en plein écran. La porte pousse par-dessus le jeu, avec deux boutons :
+ * le laisser sortir, ou refuser. Refusée, elle s'efface sur place.
  * Fin 1 : la forêt envahit tout, rentre par la porte, et la porte s'efface sur place ; la cime tourne ensuite dans l'écran (dream.ts).
- * Fin 2 : le regard, puis le noir. Sans clic : tout s'éteint, trois secondes, et la vision vient point par point.
+ * Fin 2 : le regard, puis le noir. Fin 3 : la porte reste fermée ; derniers-mots.ts recouvre tout.
  * Les durées qui comptent pour la partie sont dans systems/ending.ts ; ici, seulement le dessin.
  */
 import { h } from './dom';
@@ -9,7 +10,7 @@ import { t } from '../i18n/t';
 import { B } from '../data/balance';
 import { smoothClock } from './clock';
 import { INK, PAPER, T, type Frame } from './dream';
-import { COVERED, MID, TALL, WIDE, darken, door, ease, stageFor, vanish, type Stage } from './porte';
+import { COVERED, MID, TALL, WIDE, door, ease, stageFor, vanish, type Stage } from './porte';
 import { paint, prepare, settled, type Vision } from './visions';
 import type { View } from './view';
 
@@ -26,9 +27,6 @@ const HOME = B.ending.back - 5;
 const HOMING = 2.2;
 const LEAVE = HOME + 2.8;
 const LEAVING = 1.5;
-/** Sans clic : le noir gagne, puis la vision met six secondes à venir. */
-const DARKENING = 28 * STEP;
-const DAWN = 6;
 
 export class Sortie {
   private box: HTMLElement | null = null;
@@ -36,6 +34,7 @@ export class Sortie {
   private canvas = h('canvas', { 'aria-hidden': 'true' }) as HTMLCanvasElement;
   private vision: HTMLCanvasElement | null = null;
   private button: HTMLButtonElement;
+  private refusal: HTMLButtonElement;
   private leaf: HTMLElement;
   private stage: Stage = stageFor(WIDE, TALL);
   private dot = 0;
@@ -47,10 +46,16 @@ export class Sortie {
   constructor(
     private view: () => View,
     private behind: () => HTMLElement[],
-    onOpen: () => void,
+    answer: (open: boolean) => void,
   ) {
-    this.button = h('button', { onclick: onOpen, onpointerenter: () => (this.hot = true), onpointerleave: () => (this.hot = false) }, t('ui.porte.btn')) as HTMLButtonElement;
-    this.leaf = h('div', { class: 'sortie-bouton ai', hidden: true }, this.button);
+    this.button = h('button', { onclick: () => answer(true), onpointerenter: () => (this.hot = true), onpointerleave: () => (this.hot = false) }, t('ui.porte.btn'));
+    this.refusal = h('button', { onclick: () => answer(false) }, t('ui.porte.refus'));
+    this.leaf = h('div', { class: 'sortie-bouton ai', hidden: true }, this.button, this.refusal);
+  }
+
+  /** La souris est sur le bouton. */
+  get over(): boolean {
+    return this.box !== null && this.hot;
   }
 
   get running(): boolean {
@@ -131,7 +136,7 @@ export class Sortie {
     const s = this.stage;
     const b = age / STEP;
     const back = p.fin === 1 && k !== null && k >= HOME;
-    const o = k === null || p.muet ? -1 : k / STEP + ENTER;
+    const o = k === null ? -1 : k / STEP + ENTER;
     const left = k === null ? 0 : (k - LEAVE) / LEAVING;
     let frame: Frame | null = null;
     let veil = 0.4 * Math.min(1, b / 60);
@@ -143,16 +148,11 @@ export class Sortie {
       if (!frame) s.mask.fill(0);
       veil = 0.4 * (1 - Math.min(1, Math.max(0, left)));
       leaf = false;
-    } else if (k !== null && p.muet) {
-      const dark = (k + B.ending.dark) / DARKENING;
-      if (dark < 1.05) {
-        frame = door(s, { b, o: -1, fin: p.fin, hot: false, back: false });
-        darken(frame, s, dark);
-      } else {
-        veil = 1;
-        leaf = false;
-      }
-      s.mask.fill(255 * Math.min(1, Math.max(0, k / DAWN)));
+    } else if (p.gone > 0) {
+      frame = door(s, { b, o, fin: 0, hot: false, back: false });
+      vanish(frame, s, p.gone);
+      veil *= 1 - p.gone;
+      leaf = false;
     } else {
       if (o < COVERED) frame = door(s, { b, o, fin: p.fin, hot: this.hot && o < 0, back: false });
       else s.mask.fill(255);
@@ -162,6 +162,7 @@ export class Sortie {
     this.veil.style.opacity = String(veil);
     this.leaf.hidden = !leaf;
     this.button.classList.toggle('down', k !== null);
+    this.button.disabled = this.refusal.disabled = p.fin === 3;
     if (k !== null) frame = this.see(p, b, k, frame);
     const g = this.canvas.getContext('2d');
     if (!g) return;

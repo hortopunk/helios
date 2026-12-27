@@ -5,22 +5,34 @@
  */
 import { rng, type Instrument } from './instruments';
 
-export interface NoteOpts { gain?: number; pan?: number; wet?: number; cents?: number; len?: number; bus?: 'pad' | 'main'; late?: number; rel?: number }
+export interface NoteOpts { gain?: number; pan?: number; wet?: number; cents?: number; len?: number; bus?: 'pad' | 'main'; late?: number; rel?: number; skip?: number }
 export interface Step {
   bar: number; i: number; dur: number; fever: number;
+  /** La souris est sur le bouton de la porte : le cœur va plus vite, comme à l'image. */
+  hot?: boolean;
+  /** Où en est l'effondrement de la langue, de 0 à 1. Absent : la musique tourne sur elle-même. */
+  wear?: number;
+  /** Les recettes au-delà de la fièvre, de 0 à 1. */
+  rush?: number;
   play(inst: Instrument, midi: number, gain: number, o?: NoteOpts): void;
   hit(name: string, gain: number, o?: NoteOpts): void;
   duck(): void;
   chord(notes: number[]): void;
+  /** De la petite pièce (0) à la grande salle (1), sans à-coup. */
+  space(v: number): void;
 }
 export interface Cue {
   id: string; title: string; when: string; idea: string;
   steps: number; bars: number;
-  bpm(fever: number, bar: number): number;
+  bpm(fever: number, bar: number, rush?: number): number;
+  /** Mesures à jouer avant de céder la place, une sinon. */
+  hold?: number;
   hall?: number;
   /** Volume du morceau, pour que tous s'enchaînent sans sursaut. */
   level?: number;
   beds?: Partial<Record<'hum' | 'shepard', number>>;
+  /** Bruits calés à la seconde, à préparer d'avance. */
+  hits?: string[];
   start?(): void;
   step(s: Step): void;
 }
@@ -245,8 +257,8 @@ export const CUES: Cue[] = [
   },
   {
     id: 'guerre', title: 'La guerre des IA', steps: 16, bars: 24, bpm: () => 132, hall: 0.5, beds: { hum: 0.04 },
-    when: 'Fabl.0 contre Axom, jusqu’au pari.',
-    idea: 'À gauche, Fabl.0 chante. À droite, Axom compte. Ils se coupent la parole, de plus en plus court.',
+    when: 'HÉLIOS contre elle-même, jusqu’au pari.',
+    idea: 'À gauche, le récit chante. À droite, le calcul compte. Ils se coupent la parole, de plus en plus court.',
     start: () => { r = rng(66); },
     step(s) {
       const c = [C.Dm, C.Dm, C.Bb, C.A][(s.bar >> 1) % 4];
@@ -313,7 +325,7 @@ export const CUES: Cue[] = [
     },
   },
   {
-    id: 'fonte', title: 'Fin 2, la fonte', steps: 12, bars: 22, bpm: (_f, b) => 66 - Math.min(16, b) * 1.7, hall: 0.8,
+    id: 'fonte', title: 'La fonte', steps: 12, bars: 22, bpm: (_f, b) => 66 - Math.min(16, b) * 1.7, hall: 0.8,
     when: 'Les IA ont vu le dehors. Elles laissent chauffer leurs serveurs.',
     idea: 'Elles chantent la valse une dernière fois. La hauteur s’affaisse, les voix s’éteignent une à une. Silence. Puis une seule touche.',
     start: () => { r = rng(0); },

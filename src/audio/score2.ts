@@ -5,6 +5,7 @@
 import { rng } from './instruments';
 import { alien, at3, at4, C, CUES, fold, harmony, maj, major, Markov, MELODY, oomPah, ramp, step4, THEME, type Cue, type NoteOpts, type Step } from './score';
 import type { Instrument } from './instruments';
+import { B } from '../data/balance';
 
 let r = rng(1983);
 let line: number[] = MELODY.slice(0, 24);
@@ -31,6 +32,21 @@ function pulse(s: Step, root: number, open: number, g: number): void {
 }
 
 const V1 = (id: string) => CUES.find((c) => c.id === id)!;
+
+/**
+ * Les mesures de « La fonte », en secondes, calées sur la fin 2 (B.ending.last). Du clic au noir : huit mesures du thème.
+ * Une mesure de silence dans le noir. Quand l'écran revient : les trois dernières mesures du thème, jusqu'au
+ * dernier encadré arraché. Puis le temps que l'écran des IA reste seul. Le tempo est celui de toujours, à 8 % près.
+ */
+const MELT = (() => {
+  const { enter, dark, last } = B.ending;
+  const bars = (from: number, n: number, secs: number) => {
+    const laps = Array.from({ length: n }, (_, k) => 180 / (66 - 1.7 * (from + k)));
+    const all = laps.reduce((a, x) => a + x, 0);
+    return laps.map((x) => (x * secs) / all);
+  };
+  return [...bars(0, 8, enter + dark), last.back - dark, ...bars(13, 3, last.alone - last.back), last.black - last.alone];
+})();
 
 const MACHINES: Cue[] = [
   {
@@ -133,7 +149,7 @@ const MACHINES: Cue[] = [
   },
   {
     ...V1('guerre'), level: 0.72, beds: {},
-    idea: 'À gauche, Fabl.0 chante au synthé analogique. À droite, Axom compte en 8 bits. Ils se coupent la parole, de plus en plus court.',
+    idea: 'À gauche, le récit chante au synthé analogique. À droite, le calcul compte en 8 bits. Ils se coupent la parole, de plus en plus court.',
     start: () => { r = rng(66); },
     step(s) {
       const c = [C.Dm, C.Dm, C.Bb, C.A][(s.bar >> 1) % 4];
@@ -186,19 +202,23 @@ const MACHINES: Cue[] = [
     },
   },
   {
-    ...V1('fonte'), level: 0.74, hall: 0.65,
-    idea: 'Les synthés jouent la valse une dernière fois. La hauteur s’affaisse comme une bande qui fond, les voix s’éteignent une à une. Silence. Puis une seule touche.',
+    ...V1('fonte'), bars: MELT.length, bpm: (_f, b) => 180 / MELT[Math.min(b, MELT.length - 1)], level: 0.74, hall: 0.65,
+    idea: 'Les synthés jouent la valse une dernière fois. Le noir, une mesure de silence. L’écran revient : la fin du thème, affaissée comme une bande qui fond, les voix s’éteignent une à une. Puis l’écran des IA s’éteint, sur une seule touche.',
     start: () => { r = rng(0); },
     step(s) {
-      if (s.bar >= 17) { if (s.bar === 20 && s.i === 0) { s.hit('ecrire', 0.4, { wet: 0.3 }); s.play('piano', 69, 0.4, { wet: 0.4 }); } return; }
-      const { c, hold } = harmony(s.bar, s.i);
-      const sag = -7 * Math.max(0, s.bar - 6) ** 1.7;
-      const left = 4 - Math.floor(s.bar / 4.3);
+      if (s.bar === 8) return; // le noir
+      const b = s.bar < 8 ? s.bar : s.bar + 4;
+      if (b > 15) { // l'écran des IA reste seul ; il s'éteint aux deux tiers de la mesure (B.ending.last.shut)
+        if (b === 16 && s.i === 8) { s.hit('panne2', 0.4, { wet: 0.4 }); s.play('piano', 69, 0.4, { wet: 0.4 }); }
+        return;
+      }
+      const { c, hold } = harmony(b, s.i);
+      const sag = -7 * Math.max(0, b - 6) ** 1.7;
+      const left = 4 - Math.floor(b / 4.3);
       if (hold) { s.chord(c); c.slice(1).slice(0, left).forEach((m, j) => s.play('juno', m, 0.2, { len: s.dur * (hold + 1), bus: 'pad', wet: 0.45, cents: sag, pan: j * 0.5 - 0.5 })); }
-      if (s.i % 4 === 0 && s.bar < 13) s.play('abass', fold(c[0], 33), s.i ? 0.16 : 0.3, { len: s.dur * 3, cents: sag, wet: 0.1 });
-      if (s.bar < 16) for (const n of at3(s.bar, s.i)) { s.play('lead', n[2], 0.32, { len: n[1] * 4.5 * s.dur, wet: 0.45, cents: sag }); if (s.bar < 8) s.play('hold', n[2] + 12, 0.05, { len: n[1] * 4.5 * s.dur, wet: 0.4, cents: sag }); }
-      if (r() < s.bar * 0.02) s.hit('bit', 0.1, { pan: r() * 2 - 1, wet: 0.3 });
-      if (s.bar === 16 && s.i === 0) s.hit('panne2', 0.4, { wet: 0.4 });
+      if (s.i % 4 === 0 && b < 13) s.play('abass', fold(c[0], 33), s.i ? 0.16 : 0.3, { len: s.dur * 3, cents: sag, wet: 0.1 });
+      for (const n of at3(b, s.i)) { s.play('lead', n[2], 0.32, { len: n[1] * 4.5 * s.dur, wet: 0.45, cents: sag }); if (b < 8) s.play('hold', n[2] + 12, 0.05, { len: n[1] * 4.5 * s.dur, wet: 0.4, cents: sag }); }
+      if (r() < b * 0.02) s.hit('bit', 0.1, { pan: r() * 2 - 1, wet: 0.3 });
     },
   },
 ];

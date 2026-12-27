@@ -5,10 +5,10 @@
  */
 import { BLUE, G, GREEN, INK, PAPER, RED, T, YELLOW, gray, hola, noise, rect, smooth, tile, type Frame } from './dream';
 
-/** Demi-largeur et demi-hauteur de l'ouverture, demi-hauteur du bouton, en carreaux. */
+/** Demi-largeur et demi-hauteur de l'ouverture, demi-hauteur de la place des deux boutons, en carreaux. */
 const HX = 9;
 const HY = 14;
-export const MID = 3;
+export const MID = 5;
 /** Taille de la maquette, en points ; la porte garde sa taille, la ville s'arrête d'elle-même. */
 export const WIDE = 750;
 export const TALL = 458;
@@ -124,11 +124,6 @@ export function vanish(f: Frame, s: Stage, p: number): void {
   }
 }
 
-/** Personne n'a cliqué : tout devient noir, carreau par carreau. `k` : de 0 à 1. */
-export function darken(f: Frame, s: Stage, k: number): void {
-  for (let y = 0; y < s.mh; y++) for (let x = 0; x < s.mw; x++) if (noise(x, y, 17) < k) hole(f, s, x, y, INK);
-}
-
 type Colour = (far: number, i: number, j: number) => number;
 
 /** La ville pliée en quatre, comme au dernier écran d'Hélios, autour d'un vide de hx × hy carreaux. */
@@ -221,7 +216,7 @@ function heart(f: Frame, s: Stage, m: Moment, grow: number, colour: Colour): voi
       const a = fold(i);
       const q = fold(j);
       if (q >= HY * up) continue;
-      if (q < MID && write > 0.15 + 0.8 * noise(i, j, 3)) continue; // vide : le bouton est dessous
+      if (q < MID && write > 0.15 + 0.8 * noise(i, j, 3)) continue; // vide : les boutons sont dessous
       const x = s.cx + i * T;
       const y = s.cy + j * T;
       rect(f, x, y, T, T, INK);

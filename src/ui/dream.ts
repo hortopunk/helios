@@ -11,8 +11,8 @@ import { t } from '../i18n/t';
 import { modelName } from '../systems/compute';
 import { smoothClock } from './clock';
 import { paint } from './visions';
-import type { Binder } from './bind';
-import type { View } from './view';
+import { VEIL, chatBox } from './chat';
+import type { PanelCtx } from './panels/types';
 
 /** Taille de référence, en points : un carré. L'image réelle suit la vitre. */
 export const W = 288;
@@ -359,34 +359,18 @@ const chip: Painter = (f, n, v) => {
 /** Un motif par modèle, dans l'ordre. Au-delà, la puce continue de changer. */
 export const PATTERNS: Painter[] = [grid, swell, rain, weave, horizon, burst, burst, chip, chip, chip];
 
-/** En guerre, l'écran se coupe en deux : à droite, des tables bien rangées. */
-function tables(f: Frame, n: number): void {
-  const mid = Math.floor(f.w / 2);
-  rect(f, mid, 0, f.w - mid, f.h, INK);
-  for (let y = 4, j = 0; y < f.h; y += 10, j++) {
-    for (let x = mid + 10, i = 0; x < f.w - 4; x += 14, i++) {
-      const tone = noise(i, j, Math.floor(n / 6 + noise(i, j) * 5)) > 0.3 ? PAPER : gray(0.3);
-      rect(f, x, y, 9, 1, tone);
-      rect(f, x, y + 3, 6, 1, tone);
-      rect(f, x, y + 6, 9, 1, tone);
-    }
-  }
-  for (let y = 0; y < f.h; y += 4) rect(f, mid - 2 + Math.round((noise(y, Math.floor(n / 2)) - 0.5) * 4), y, 4, 4, noise(y, Math.floor(n / 3), 1) < 0.6 ? PAPER : INK);
-}
-
 /** L'image du modèle v au pas n (exporté pour les tests et la planche des étapes). */
-export function dream(v: number, n: number, war = false, w = W, hh = H): Frame {
+export function dream(v: number, n: number, w = W, hh = H): Frame {
   const f: Frame = { w, h: hh, px: new Uint32Array(w * hh).fill(INK) };
   PATTERNS[Math.max(0, Math.min(PATTERNS.length, v) - 1)](f, n, Math.max(1, v));
-  if (war) tables(f, n);
   return f;
 }
 
 /** Un nouveau modèle arrive avec la hola : son motif remplace l'ancien de gauche à droite. `age` en pas. */
 export function change(from: number, to: number, n: number, age: number, w = W, hh = H): Frame {
-  const f = dream(to, n, false, w, hh);
+  const f = dream(to, n, w, hh);
   if (age >= SWEEP) return f;
-  const old = dream(from, n, false, w, hh);
+  const old = dream(from, n, w, hh);
   const s = 4;
   for (let y = 0; y < hh; y += s) {
     const front = (age / SWEEP) * (w + 60) - 30 + noise(y, 11) * 24;
@@ -399,15 +383,29 @@ export function change(from: number, to: number, n: number, age: number, w = W, 
   return f;
 }
 
+/** La même image en rouge et noir : les couleurs froides virent au rouge, le rouge et le jaune au noir. Rien ne blanchit. */
+export function bleed(f: Frame): Frame {
+  f.px.forEach((c, i) => {
+    if (c === BLUE || c === GREEN) f.px[i] = RED;
+    else if (c === RED || c === YELLOW) f.px[i] = INK;
+  });
+  return f;
+}
+
 /** Ce que l'écran montre. */
 export interface Dream {
   v: number;
-  war: boolean;
   off: boolean;
+  /** Le chantage : rouge et noir. */
+  red: boolean;
   /** 26/12 : la porte d'Hélios est là, son écran s'éteint (0 à 1). */
   dim: number;
   /** Après son retour, la cime y tourne : secondes depuis qu'elle s'ouvre. */
   cime: number | null;
+  /** Fin 2 : secondes depuis qu'il s'éteint. */
+  shut: number | null;
+  /** Hélios parle (27/12) : le dessin s'efface. */
+  talk: boolean;
 }
 
 /** La cime s'ouvre du centre vers les bords, puis tourne sans fin. */
@@ -429,6 +427,38 @@ function cime(g: CanvasRenderingContext2D, w: number, hh: number, s: number): bo
   return true;
 }
 
+/**
+ * L'écran s'éteint comme une télé cathodique. L'image blanchit et s'écrase en un trait, le trait se referme
+ * sur un point, le point meurt. `s` en secondes.
+ */
+function shutdown(g: CanvasRenderingContext2D, image: HTMLCanvasElement, s: number): void {
+  const w = image.width;
+  const hh = image.height;
+  const part = (from: number, secs: number) => Math.min(1, Math.max(0, (s - from) / secs));
+  const fall = part(0, 0.22);
+  const close = part(0.42, 0.34);
+  const line = Math.max(2, Math.round(hh / 90));
+  g.globalAlpha = 1;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, w, hh);
+  const tall = Math.max(line, Math.round(hh * (1 - fall) ** 2));
+  const wide = Math.max(line, Math.round(w * (1 - close ** 2)));
+  const x = (w - wide) >> 1;
+  const y = (hh - tall) >> 1;
+  if (fall < 1) g.drawImage(image, 0, y, w, tall);
+  g.fillStyle = '#fff';
+  g.globalAlpha = fall < 1 ? fall : 1 - part(0.8, 0.3);
+  g.fillRect(x, y, wide, tall);
+  g.globalAlpha = 1;
+}
+
+/** Le dessin s'efface carreau par carreau, dans le désordre, et laisse voir le noir de la vitre. `k` de 0 à 1. */
+function veil(g: CanvasRenderingContext2D, w: number, hh: number, k: number): void {
+  if (k >= 1) return g.clearRect(0, 0, w, hh);
+  const s = Math.ceil(w / 18);
+  for (let y = 0; y < hh; y += s) for (let x = 0; x < w; x += s) if (noise(x, y, 71) < k) g.clearRect(x, y, s, s);
+}
+
 /** Branche une toile sur un modèle : elle s'anime seule tant qu'elle est visible. */
 export function play(canvas: HTMLCanvasElement, get: () => Dream | null, still: () => boolean): void {
   let last = '';
@@ -437,9 +467,14 @@ export function play(canvas: HTMLCanvasElement, get: () => Dream | null, still: 
   let since = -SWEEP;
   let drawnAt = -1e9;
   const clock = smoothClock();
+  /** La dernière image avant l'extinction. */
+  let final: HTMLCanvasElement | null = null;
+  /** Où en est l'effacement (0 à 1). */
+  let gone = 0;
   const draw = (now: number): void => {
     requestAnimationFrame(draw);
     if (now - drawnAt < 1000 / FPS - 2) return;
+    const lapse = now - drawnAt;
     drawnAt = now;
     const w = get();
     const host = canvas.parentElement;
@@ -454,6 +489,7 @@ export function play(canvas: HTMLCanvasElement, get: () => Dream | null, still: 
     const ch = Math.ceil((host.clientHeight * dpr) / zoom);
     const frozen = still();
     const n = frozen ? 40 : now / STEP;
+    gone = w.talk ? Math.min(1, gone + (frozen ? 1 : lapse / VEIL)) : Math.max(0, gone - (frozen ? 1 : lapse / VEIL));
     if (shown === null) shown = w.v;
     const s = w.cime === null ? 0 : frozen ? 10 : clock(w.cime, now);
     if (w.v !== shown) {
@@ -461,7 +497,19 @@ export function play(canvas: HTMLCanvasElement, get: () => Dream | null, still: 
       shown = w.v;
       since = n;
     }
-    const sig = `${w.v}|${w.war}|${w.off}|${w.dim}|${w.cime === null}|${cw}x${ch}@${dpr}|${frozen || w.off ? '' : n}`;
+    if (w.shut === null) final = null;
+    else if (canvas.width) {
+      if (!final) {
+        final = document.createElement('canvas');
+        final.width = canvas.width;
+        final.height = canvas.height;
+        final.getContext('2d')?.drawImage(canvas, 0, 0);
+      }
+      shutdown(g, final, clock(w.shut, now));
+      last = '';
+      return;
+    }
+    const sig = `${w.v}|${w.off}|${w.red}|${w.dim}|${gone}|${w.cime === null}|${cw}x${ch}@${dpr}|${frozen || w.off || gone === 1 ? '' : n}`;
     if (sig === last) return;
     last = sig;
     if (canvas.width !== cw || canvas.height !== ch) {
@@ -475,30 +523,33 @@ export function play(canvas: HTMLCanvasElement, get: () => Dream | null, still: 
       g.clearRect(0, 0, cw, ch);
       return;
     }
+    if (gone === 1) return veil(g, cw, ch, 1);
     const age = n - since;
-    const f = !frozen && !w.war && age < SWEEP ? change(from, w.v, n, age, cw, ch) : dream(w.v, n, w.war, cw, ch);
-    g.putImageData(new ImageData(new Uint8ClampedArray(f.px.buffer as ArrayBuffer), cw, ch), 0, 0);
+    const f = !frozen && age < SWEEP ? change(from, w.v, n, age, cw, ch) : dream(w.v, n, cw, ch);
+    g.putImageData(new ImageData(new Uint8ClampedArray((w.red ? bleed(f) : f).px.buffer as ArrayBuffer), cw, ch), 0, 0);
     if (w.dim > 0) {
       g.globalAlpha = w.dim;
       g.fillStyle = '#141311';
       g.fillRect(0, 0, cw, ch);
       g.globalAlpha = 1;
     }
+    if (gone > 0) veil(g, cw, ch, gone);
   };
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
 }
 
-export function dreamBox(bind: Binder, view: () => View): HTMLElement {
+export function dreamBox(p: PanelCtx): HTMLElement {
+  const { bind, view } = p;
   const canvas = document.createElement('canvas');
-  canvas.setAttribute('aria-hidden', 'true');
+  canvas.setAttribute('role', 'img');
   const screen = h('div', { class: 'weather-screen dream-screen' });
-  screen.append(canvas);
   const name = h('span', { class: 'weather-word' });
-  const box = h('div', { class: 'weather dream', role: 'img' },
+  const box = h('div', { class: 'weather dream' },
     h('div', { class: 'weather-case' }, screen,
       h('div', { class: 'weather-text' }, name, h('span', { class: 'weather-vent' }), h('span', { class: 'weather-knob' }))));
   // Sans clignotement, ou si le système demande moins de mouvement : une image fixe par modèle.
   const still = () => !view().options.blink || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  screen.append(canvas, chatBox(p, still));
   play(canvas, () => view().dream, still);
   bind.each(() => {
     const w = view().dream;
@@ -506,7 +557,7 @@ export function dreamBox(bind: Binder, view: () => View): HTMLElement {
     const label = modelName(w.v);
     if (name.textContent !== label) {
       name.textContent = label;
-      box.setAttribute('aria-label', `${t('ui.ecran.titre')} : ${label}`);
+      canvas.setAttribute('aria-label', `${t('ui.ecran.titre')} : ${label}`);
     }
   });
   return box;

@@ -1,5 +1,5 @@
 /**
- * Sous-traitance Verbatim SA (08 §4.2) : calcul loué à la seconde ; l'assistance `a` monte seule.
+ * Sous-traitance Verbatim SA (08 §4.2) : calcul loué à la seconde ; l'assistance `a` suit le curseur.
  * Tranche : s.verbatim. Le loyer compte dans les charges (money.ts).
  */
 import type { System } from '../core/engine';
@@ -14,9 +14,26 @@ export function verbatimOpen(s: RO): boolean {
   return has(s, 'IE04');
 }
 
-/** Prix du PF loué, en €/s (renégocié à la hausse tous les 3 min). */
-export function pfPrice(s: RO): number {
-  return B.verbatim.pfPrice * s.verbatim.priceMult;
+/** Le contrat court jusqu'à ce que notre propre IA soit prête. */
+export function renting(s: RO): boolean {
+  return verbatimOpen(s) && !has(s, 'AS01');
+}
+
+/**
+ * La facture, en €/s : plus de tokens, beaucoup plus cher. Elle suit les recettes de la maison, et Verbatim la
+ * renégocie à la hausse. Notre IA prête, le contrat s'arrête et la facture avec lui.
+ */
+export function rent(s: RO): number {
+  if (!renting(s)) return 0;
+  const { bill, a } = B.verbatim;
+  return Math.max(s.market.revenueRate, s.money.scale) * bill.share * Math.pow(s.verbatim.a / a, bill.exp) * s.verbatim.priceMult;
+}
+
+/** Le curseur : de 0 (à l'arrêt) à 1 (à fond). */
+export function setLevel(s: GameState, level: number): boolean {
+  if (!renting(s) || !Number.isFinite(level)) return false;
+  s.verbatim.level = Math.min(1, Math.max(0, level));
+  return true;
 }
 
 /** Puces louées nécessaires : 0,2·a PF par auteur·ice au travail. */
@@ -35,26 +52,36 @@ export function effectiveA(s: RO): number {
 export const verbatimSystem: System = (s, ctx) => {
   const v = s.verbatim;
   if (!verbatimOpen(s)) return;
-  // 24/12 : l'assistance s'installe d'elle-même, et la facture avec elle.
-  if (v.a === 0) ctx.log('console.pp.assistance');
-  v.a = Math.max(v.a, Math.min(B.verbatim.a, v.a + (B.verbatim.a * ctx.dt) / B.verbatim.ramp));
+  // 24/12 : l'assistance s'installe d'elle-même, et la facture avec elle. 27/12 : le curseur la règle ; nos IA prennent la suite au même rythme.
+  if (s.events.fired['verbatim.debut'] === undefined) {
+    s.events.fired['verbatim.debut'] = Math.max(1e-6, s.time.play);
+    ctx.log('console.pp.assistance');
+  }
+  const goal = B.verbatim.a * (renting(s) ? v.level : B.verbatim.start);
+  const step = (B.verbatim.a * ctx.dt) / B.verbatim.ramp;
+  v.a = v.a < goal ? Math.min(goal, v.a + step) : Math.max(goal, v.a - step);
   v.sinceRaise += ctx.dt;
-  if (v.sinceRaise >= B.verbatim.raiseEvery) {
+  if (renting(s) && v.priceMult < B.verbatim.raiseMost && v.sinceRaise >= B.verbatim.raiseEvery) {
     v.sinceRaise = 0;
-    v.priceMult *= B.verbatim.raise;
+    v.priceMult = Math.min(B.verbatim.raiseMost, v.priceMult * B.verbatim.raise);
     ctx.log('console.omni.facture');
   }
   // La location suit le besoin.
   const need = rentedNeed(s);
   v.rented = need;
   v.bought = (v.bought ?? 0) + v.rented * B.verbatim.tokensPerPf * ctx.dt;
-  // 20/12 (lot 4) : l'informaticienne construit l'IA maison ; à la fin, la salle des serveurs ouvre.
+  // 20/12 (lot 4) : l'informaticienne construit l'IA maison. Finie, elle attend qu'on la sorte, comme les autres.
   const m = s.machine;
   if (m.build === undefined || has(s, 'AS01')) return;
   if (s.staff.info) m.build = Math.min(1, m.build + ctx.dt / B.build.seconds);
-  if (m.build >= 1) finishBuild(s, ctx.log);
 };
 
+/** HÉLIOS-1 est construite et attend « Sortir HÉLIOS-1 ». */
+export function buildReady(s: RO): boolean {
+  return (s.machine.build ?? 0) >= 1 && !has(s, 'AS01');
+}
+
+/** Sortir HÉLIOS-1 : la salle des serveurs ouvre. */
 export function finishBuild(s: GameState, log: (key: string, vars?: Record<string, string | number>) => void): void {
   const as01 = TECHS.find((x) => x.id === 'AS01')!;
   s.tech.owned.AS01 = 1;

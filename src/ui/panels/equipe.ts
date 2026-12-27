@@ -5,13 +5,13 @@
 import { h } from '../dom';
 import { t } from '../../i18n/t';
 import type { PanelCtx } from './types';
-import type { Chief } from '../../systems/chiefs';
+import type { Paid } from '../../systems/chiefs';
 
-/** Poste de chef·fe : la fonction, puis le nom de l'IA quand elle a remplacé la personne (22/12). */
-export function chief(p: PanelCtx, k: Chief, ...extra: HTMLElement[]): HTMLElement {
+/** Poste de chef·fe, sous le titre du bloc : la fonction, puis le nom de l'IA quand elle a remplacé la personne (22/12). */
+export function chief(p: PanelCtx, k: Paid, ...extra: HTMLElement[]): HTMLElement {
   const box = member(p, `ui.fonction.${k}`, () => p.view().staff[k], ...extra);
   const name = box.querySelector<HTMLElement>('.member-name')!;
-  p.bind.text(name, () => (p.view().chiefsAI[k] ? t('ui.fonction.ia', { fonction: t(`ui.fonction.${k}`), nom: t(p.view().chiefsName[k]) }) : t(`ui.fonction.${k}`)));
+  p.bind.text(name, () => (p.view().chiefsAI[k] ? t('ui.fonction.ia', { fonction: t(`ui.fonction.${k}`), nom: t('nom.ia.helios') }) : t(`ui.fonction.${k}`)));
   return box;
 }
 

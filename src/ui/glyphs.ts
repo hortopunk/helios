@@ -4,7 +4,7 @@
  */
 export const UI_GLYPHS = ['⟁', '∴', '∥', '⧖', 'Δ'];
 
-function hash(str: string): number {
+export function hash(str: string): number {
   let x = 2166136261;
   for (let i = 0; i < str.length; i++) x = Math.imul(x ^ str.charCodeAt(i), 16777619);
   return x >>> 0;
@@ -29,7 +29,7 @@ export function contaminate(text: string, rate: number): string {
   return chars.join('');
 }
 
-const SELECTOR = '.panel > h2, .tab, .tech .name, .kv > .k, .bandeau dt, .member-name';
+const SELECTOR = '.panel > h2, .tab, .tech .name, .kv:not(.degres) > .k, .bandeau dt, .member-name';
 
 /** Applique (ou retire) la contamination aux libellés fixes de l'écran de jeu. */
 export function applyGlyphs(root: ParentNode, rate: number): void {

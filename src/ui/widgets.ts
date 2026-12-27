@@ -3,17 +3,14 @@ import { h } from './dom';
 import { t, has } from '../i18n/t';
 import { fmt, fmtEur } from '../core/format';
 import type { PanelCtx } from './panels/types';
-import type { TechView } from './view';
+import type { Falling, TechView } from './view';
 import type { Cost } from '../tech/registry';
 import { B } from '../data/balance';
 import { isUpgrade } from '../tech/offer';
 
+/** 20/12 (lot 2) : le prix seul, sans « Coût : » ; rien quand c'est gratuit. */
 export function costText(c: Cost): string {
-  const parts: string[] = [];
-  if (c.eur) parts.push(fmtEur(c.eur));
-  if (c.insp) parts.push(`${fmt(c.insp)} ${t('ui.terminal.inspiration')}`);
-  // 20/12 (lot 2) : le prix seul, sans « Coût : ».
-  return parts.join(' · ');
+  return c.eur ? fmtEur(c.eur) : '';
 }
 
 /** Ligne « libellé … valeur » liée. */
@@ -25,8 +22,21 @@ export function kv(p: PanelCtx, labelKey: string, value: () => string, show?: ()
   return row;
 }
 
-/** Bouton à répétition : appui maintenu = répétition après 400 ms (04 §1.3). */
-export function holdButton(label: string, onFire: () => void, cls = 'btn'): HTMLButtonElement {
+/** Une ligne qui reste lisible pendant le chantage, et rougit quand sa valeur baisse. */
+export function falls(row: HTMLElement, key: Falling): HTMLElement {
+  row.dataset.chute = key;
+  return row;
+}
+
+/** Une température qui monte, en grand : le cœur du réacteur, puis les serveurs. */
+export function degrees(p: PanelCtx, labelKey: string, value: () => number): HTMLElement {
+  const row = kv(p, labelKey, () => t('ui.meteo.temp', { n: fmt(value()) }));
+  row.classList.add('degres');
+  return row;
+}
+
+/** Bouton à répétition : appui maintenu = répétition après 400 ms (04 §1.3). 27/12 : quatre fois par seconde, moins vite qu'en martelant. */
+export function holdButton(label: string, onFire: () => void, cls = 'btn', every = 250): HTMLButtonElement {
   const b = h('button', { class: cls }, label);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let rep: ReturnType<typeof setInterval> | null = null;
@@ -39,7 +49,7 @@ export function holdButton(label: string, onFire: () => void, cls = 'btn'): HTML
     e.preventDefault();
     onFire();
     stop();
-    timer = setTimeout(() => (rep = setInterval(onFire, 110)), 400);
+    timer = setTimeout(() => (rep = setInterval(onFire, every)), 400);
   });
   ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((ev) => b.addEventListener(ev, stop));
   b.addEventListener('keydown', (e) => {
@@ -86,11 +96,18 @@ function effText(tv: TechView): string {
   return has(key) ? t(key, tv.eff?.vars ?? tv.effVars) : '';
 }
 
+/** Ce que l'achat rapporte, à deux chiffres près pour qu'il ne tremble pas : « +12.000 €/min ». */
+function gainText(tv: TechView): string {
+  if (!tv.gain) return '';
+  const u = 10 ** Math.max(0, Math.floor(Math.log10(tv.gain)) - 1);
+  return `+${fmt(Math.round(tv.gain / u) * u)} €${t('ui.unite.min')}`;
+}
+
 /** Un bouton par achat, reconstruits seulement quand la liste change. */
 export function techButtons(p: PanelCtx, pick: () => TechView[], o: TechButtonsOptions = {}): HTMLElement {
   const box = h('div', { class: 'techs' });
   let sig = '';
-  const buttons = new Map<string, { btn: HTMLButtonElement; name: HTMLElement; cost: HTMLElement; eff: HTMLElement }>();
+  const buttons = new Map<string, { btn: HTMLButtonElement; name: HTMLElement; cost: HTMLElement; eff: HTMLElement; gain: HTMLElement }>();
   p.bind.each(() => {
     const list = pick();
     const s2 = list.map((x) => x.id).join(',');
@@ -101,14 +118,16 @@ export function techButtons(p: PanelCtx, pick: () => TechView[], o: TechButtonsO
       for (const tv of list) {
         const cost = h('span', { class: 'cost' });
         const name = h('span', { class: 'name' }, t(tv.nameKey, tv.vars));
-        // 20/12 (lot 2) : une ligne, nom · prix · effet court ; rien d'autre à ouvrir (22/12).
-        const btn = h('button', { class: 'btn tech', 'data-tech': tv.id, onclick: () => p.act({ type: 'buy', id: tv.id }) }, name, cost);
+        // 20/12 (lot 2) : nom, prix, effet court ; rien d'autre à ouvrir (22/12).
+        const btn = h('button', { class: 'btn tech', 'data-tech': tv.id, onclick: () => p.act({ type: 'buy', id: tv.id }) }, name);
         const eff = h('span', { class: 'eff' });
-        // « Licencier Élias » reste blanc dans une section noire, comme Écrire.
+        // « Licencier Élias » reste blanc quand tout l'écran est noir, comme Écrire.
         if (tv.id === 'IE15') btn.classList.add('human');
-        if (effText(tv)) btn.append(eff);
+        // Le prix à gauche, ce que l'achat rapporte à droite, le bonus dessous.
+        const gain = h('span', { class: 'gain' });
+        btn.append(cost, gain, eff);
         o.decorate?.(btn, tv);
-        buttons.set(tv.id, { btn, name, cost, eff });
+        buttons.set(tv.id, { btn, name, cost, eff, gain });
         box.append(btn);
       }
     }
@@ -123,6 +142,8 @@ export function techButtons(p: PanelCtx, pick: () => TechView[], o: TechButtonsO
       if (b.cost.textContent !== ct) b.cost.textContent = ct;
       const et = effText(tv);
       if (b.eff.textContent !== et) b.eff.textContent = et;
+      const gt = gainText(tv);
+      if (b.gain.textContent !== gt) b.gain.textContent = gt;
       if (b.btn.disabled === tv.affordable) b.btn.disabled = !tv.affordable;
     }
   });

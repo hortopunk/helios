@@ -36,8 +36,8 @@ export const souvenirSystem: System = (s, ctx) => {
   if (!s.tech.owned.AS08 || f['souvenir.done'] !== undefined) return;
   if (f['souvenir'] === undefined) {
     f['souvenir.due'] ??= s.time.play + T.after;
-    // Jamais pendant une crise, ni une fois la porte là.
-    if (s.time.play < f['souvenir.due'] || s.crisis.kind || s.escape.door >= 0) return;
+    // Jamais pendant une crise, ni une fois l'ultime modèle sorti.
+    if (s.time.play < f['souvenir.due'] || s.crisis.kind || s.deal.kind || s.machine.v > B.machine.models) return;
     f['souvenir'] = s.time.play;
     f['souvenir.v'] = s.machine.v;
   }

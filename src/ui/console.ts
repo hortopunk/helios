@@ -3,6 +3,7 @@ import { h, clear } from './dom';
 import { t, keysWithPrefix } from '../i18n/t';
 import type { LogLine } from '../core/bus';
 import { isAIMessage } from '../systems/escape';
+import { B } from '../data/balance';
 
 /** Lignes qui marquent un cap (jalon, nouvelle version, déblocage, phase) : mises en valeur. */
 const EVENT_LINE = /^console\.(jalon|epoque|debloque|phase)/;
@@ -15,10 +16,11 @@ const EVENT_LINE = /^console\.(jalon|epoque|debloque|phase)/;
 const CONSOLE_KEEP = [
   /^perso\.elias\.01$/, // Élias se présente
   /^perso\.elias\.(garde|manip)\./, // le garde-fou avertit (comportements étranges)
+  /^commande\./, // 27/12 : la grosse commande est livrée, ou ratée
   /^crise\./, // 24/12 : une crise vient, frappe, passe
   /^console\.(rouge|acheteurs)/, // 24/12 : la maison passe dans le rouge, le dernier lecteur s'en va
   /^console\.(phase3|symbole|latent|eveil|souvenir)/, // 25/12 : le souvenir d'un ancien modèle
-  /^(evasion|schisme|theo|fin)\./,
+  /^(evasion|pensee|helios|theo|fin)\./,
   /^tech\.(AS06|M17|LV6)\.ok$/, // 22/12 : le prix des achats irréversibles
   /^tech\.R_info\.ok$/, // 22/12 : une personne de la maison remplacée par une IA
   /^console\.blocage\./, // 21/12 (lot E) : un vrai blocage
@@ -52,8 +54,8 @@ const REPLIES: [RegExp, string][] = [
   [/^console\.latent/, 'latent'],
   [/^console\.phase3/, 'phase3'],
   [/^console\.eveil/, 'eveil'],
-  [/^schisme\.f\./, 'fabl'],
-  [/^schisme\.a\./, 'axom'],
+  [/^pensee\.f\./, 'recit'],
+  [/^pensee\.a\./, 'calcul'],
   [/^theo\.liturgie/, 'liturgie'],
   [/^theo\.refus/, 'refus'],
 ];
@@ -66,12 +68,17 @@ export function replyKey(l: Pick<LogLine, 'key' | 'vars'>, n: number): string | 
   return pool.length ? pool[n % pool.length] : null;
 }
 
+/** Une minute réelle, en jours du jeu (un jour, une seconde). */
+const HELLO = 60 * B.timeScale;
+
 export class LogView {
   readonly el: HTMLElement;
   private lastSeq = -1;
   onAI?: (l: LogLine) => void;
   /** Le message affiché en tête. */
   private last: string | null = null;
+  /** Le jour où Élias s'est présenté, tant que son message est affiché. */
+  private hello: number | null = null;
   /** Une IA parle : la console passe en noir. */
   get ai(): boolean {
     return this.last !== null && isAIMessage(this.last);
@@ -87,7 +94,12 @@ export class LogView {
     this.el = h('div', { class: `log log-${ch}`, role: 'log', 'aria-live': live ? 'polite' : 'off', 'aria-label': t(labelKey) });
   }
 
-  sync(lines: readonly LogLine[], seq: number): void {
+  /** `day` : l'heure du jeu, pour la console, qui se vide une minute après le bonjour d'Élias. */
+  sync(lines: readonly LogLine[], seq: number, day = -Infinity): void {
+    if (this.hello !== null && day - this.hello >= HELLO) {
+      this.hello = this.last = null;
+      clear(this.el);
+    }
     if (seq === this.lastSeq) return;
     this.lastSeq = seq;
     // Console : une même ligne répétée (un refus des IA, par exemple) ne s'affiche qu'une fois de suite.
@@ -96,7 +108,13 @@ export class LogView {
       .filter((l, i, arr) => this.ch !== 'console' || i === 0 || arr[i - 1].key !== l.key || l.key === 'console.voix')
       .slice(-this.max);
     clear(this.el);
-    this.last = mine.length ? mine[mine.length - 1].key : null;
+    const top = mine[mine.length - 1];
+    this.last = top?.key ?? null;
+    this.hello = day > -Infinity && top?.key === 'perso.elias.01' ? top.day : null;
+    if (this.hello !== null && day - this.hello >= HELLO) {
+      this.hello = this.last = null;
+      return;
+    }
     for (let i = mine.length - 1; i >= 0; i--) this.el.append(renderLine(mine[i], this.onAI));
     // 25/12 : la console a une hauteur fixe ; un long message s'écrit plus petit.
     const n = this.max === 1 ? (this.el.textContent ?? '').length : 0;
